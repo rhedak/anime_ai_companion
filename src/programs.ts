@@ -27,10 +27,11 @@ export function brainProgram(provider: string, env: NodeJS.ProcessEnv = process.
   if (provider === "claude") return "claude";
   if (provider === "cursor") return env.CURSOR_AGENT ?? "cursor-agent";
   if (provider === "opencode") return env.OPENCODE_BIN ?? managedOpencode() ?? "opencode"; // the user's own choice first, then the copy this app installed
+  if (provider === "antigravity") return env.ANTIGRAVITY_BIN ?? "agy";
   return null;
 }
 
-const PROGRAM_VARIABLE: Record<string, string> = { cursor: "CURSOR_AGENT", opencode: "OPENCODE_BIN" };
+const PROGRAM_VARIABLE: Record<string, string> = { cursor: "CURSOR_AGENT", opencode: "OPENCODE_BIN", antigravity: "ANTIGRAVITY_BIN" };
 
 /** How to name a brain's program to the user: its name, and when an environment variable chose it, that variable (`CURSOR_AGENT=1` is not a program). */
 export function programLabel(provider: string, env: NodeJS.ProcessEnv = process.env): string {

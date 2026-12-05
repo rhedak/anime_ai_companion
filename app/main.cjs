@@ -9,6 +9,7 @@ const net = require("node:net");
 const https = require("node:https");
 const path = require("node:path");
 const { TAGS_URL, RELEASES_URL, isNewer, newestTag, dueNow } = require("./update-check.cjs");
+const { createBuiltInBrowser } = require("./browser-window.cjs");
 
 const DEFAULT_PORT = Number(process.env.PORT ?? 3737);
 const HOST = "127.0.0.1";
@@ -23,6 +24,7 @@ let origin = "";
 let quitting = false;
 let win = null;
 let tray = null; // kept in a variable so it is not garbage collected, which would remove the icon
+let builtInBrowser = null;
 const iconPath = path.join(__dirname, "build", "icon.png");
 const isMac = process.platform === "darwin";
 // X11 drops a window icon of 255 px or more (_NET_WM_ICON stays empty, issue 25), so Linux gets the 512 px file at 128 px.
@@ -132,20 +134,35 @@ async function startServer() {
     ANAICO_WORKSPACE: workspace,
     ANAICO_UPDATES_FILE: updateFile(), // the server reads the answer to the update question (auto, packs) from here each time, so File, Options takes effect at once
     ANAICO_PARENT_RESTARTS: "1", // /restart exits 75 and this shell starts the server again, on the same port
+    ANAICO_BUILT_IN_BROWSER: "1", // signals that this Electron shell owns the built-in browser over the IPC channel
   };
   if (isMac) env.PATH = macPath();
   if (bundledCreator) env.CREATOR_SRC = bundledCreator;
   const log = fs.openSync(logPath(), "a");
   const launch = { args: [path.join(appRoot, "src", "server.ts")], env };
-  server = spawn(process.execPath, launch.args, { cwd: appRoot, env: launch.env, stdio: ["ignore", log, log], windowsHide: true });
+  server = spawn(process.execPath, launch.args, { cwd: appRoot, env: launch.env, stdio: ["ignore", log, log, "ipc"], windowsHide: true });
   watchServer(launch);
+  function attachBrowserIpc(child) {
+    child.on("message", async (msg) => {
+      if (!msg || msg.type !== "browser-rpc" || typeof msg.id !== "string") return;
+      try {
+        const result = await builtInBrowser.handleRpc(msg.method, msg.params);
+        if (child.connected) child.send({ type: "browser-rpc-result", id: msg.id, ok: true, result });
+      } catch (err) {
+        if (child.connected) {
+          child.send({ type: "browser-rpc-result", id: msg.id, ok: false, error: String(err && err.message ? err.message : err) });
+        }
+      }
+    });
+  }
   function watchServer(spawned) {
+    attachBrowserIpc(server);
     server.on("exit", (code) => {
       server = null;
       // 75 is RESTART_EXIT in src/restart.ts: the page's /restart, so start the same server again.
       if (code === 75 && !quitting) {
         const next = fs.openSync(logPath(), "a");
-        server = spawn(process.execPath, spawned.args, { cwd: appRoot, env: spawned.env, stdio: ["ignore", next, next], windowsHide: true });
+        server = spawn(process.execPath, spawned.args, { cwd: appRoot, env: spawned.env, stdio: ["ignore", next, next, "ipc"], windowsHide: true });
         watchServer(spawned);
         return;
       }
@@ -360,6 +377,22 @@ function buildMenu() {
       label: "File",
       submenu: [
         { label: "Open in Browser", click: () => shell.openExternal(origin + "/") },
+        { label: "Show Built-in Browser", click: () => builtInBrowser?.showWindow() },
+        {
+          label: "Forget Built-in Browser Sign-ins…",
+          click: async () => {
+            const { response } = await askUser({
+              type: "question",
+              title: "Forget all sign-ins?",
+              message: "Clear all cookies and site data in the built-in browser?",
+              detail: "This signs you out of every site in the built-in browser. Your regular browser is not touched.",
+              buttons: ["Forget all sign-ins", "Cancel"],
+              defaultId: 1,
+              cancelId: 1,
+            });
+            if (response === 0) await builtInBrowser?.forgetAllSignIns();
+          },
+        },
         { type: "separator" },
         {
           label: "Options",
@@ -396,6 +429,13 @@ function buildMenu() {
 }
 
 async function main() {
+  builtInBrowser = createBuiltInBrowser({
+    downloadsDir: path.join(app.getPath("userData"), "data", "browser-downloads"),
+    icon: windowIcon(),
+    onStopAgent: () => {
+      if (server && server.connected) server.send({ type: "browser-stop" });
+    },
+  });
   buildMenu();
   if (isMac && !app.isPackaged) app.dock.setIcon(nativeImage.createFromPath(iconPath));
   origin = await startServer();
@@ -408,6 +448,7 @@ async function main() {
 function fail(message) {
   if (quitting) return;
   quitting = true;
+  builtInBrowser?.destroy();
   stopServer();
   dialog.showErrorBox("Anime AI Companion could not start", message);
   app.exit(1);
@@ -416,5 +457,6 @@ function fail(message) {
 app.on("window-all-closed", () => app.quit());
 app.on("before-quit", () => {
   quitting = true;
+  builtInBrowser?.destroy();
   stopServer();
 });

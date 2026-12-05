@@ -75,6 +75,11 @@ export interface SessionConfig {
    * Claude in Chrome extension. Off by default. Other MCP servers stay out unless claudeSetup is on.
    */
   claudeChrome: boolean;
+  /**
+   * Work mode only: path to the app's own loopback MCP config file for the built-in Electron browser.
+   * Null when the built-in browser is off or unavailable.
+   */
+  browserMcpConfig?: string | null;
   /** How hard Claude thinks (`--effort`); null leaves it to Claude Code's default. */
   effort: Effort | null;
 }

@@ -215,7 +215,7 @@ export class ClaudeCodeProvider implements Provider {
   }
 
   private args(): string[] {
-    const { mode, model, allowedTools, permissionMode, effort, claudeSetup, claudeSkills, claudeChrome } = this.config;
+    const { mode, model, allowedTools, permissionMode, effort, claudeSetup, claudeSkills, claudeChrome, browserMcpConfig } = this.config;
     const args = [
       "-p",
       "--input-format", "stream-json",
@@ -255,6 +255,8 @@ export class ClaudeCodeProvider implements Provider {
       if (permissionMode !== "manual") args.push("--permission-mode", permissionMode);
       // Her own opt-in, separate from /setup: the extension and its tools, not the user's other MCP servers.
       if (claudeChrome) args.push("--chrome");
+      // Built-in browser MCP server (loopback, token-protected). --strict-mcp-config stays on unless /setup is on.
+      if (browserMcpConfig) args.push("--mcp-config", browserMcpConfig);
     }
     return args;
   }

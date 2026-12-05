@@ -660,6 +660,7 @@ const menuDescriptions = {
     claude: "Claude Code: the full model, tools in work mode",
     cursor: "Cursor agent: Composer, Grok and the rest of your account",
     opencode: "opencode: the models your opencode install is signed into",
+    antigravity: "Google Antigravity CLI (agy acp): your own local Antigravity install and login",
     ollama: "A model running on your own machine (chat only)",
   },
   "permission-mode": {
@@ -773,6 +774,7 @@ const providerMenu = makeMenu($("provider"), "Brain");
 const ollamaMenu = makeMenu($("ollama-model"), "Ollama model");
 const cursorMenu = makeMenu($("cursor-model"), "Cursor model");
 const opencodeMenu = makeMenu($("opencode-model"), "opencode model");
+const antigravityMenu = makeMenu($("antigravity-model"), "Antigravity model");
 const effortMenu = makeMenu($("effort"), "Effort");
 const permissionMenu = makeMenu($("permission-mode"), "Permission mode");
 
@@ -782,10 +784,12 @@ function renderBrain() {
   const ollama = state.provider === "ollama";
   const cursor = state.provider === "cursor";
   const opencode = state.provider === "opencode";
+  const antigravity = state.provider === "antigravity";
   ollamaMenu.hidden = !ollama;
   cursorMenu.hidden = !cursor;
   opencodeMenu.hidden = !opencode;
-  effortMenu.hidden = ollama || cursor || opencode;
+  antigravityMenu.hidden = !antigravity;
+  effortMenu.hidden = ollama || cursor || opencode || antigravity;
   $("effort").value = state.effort ?? "default";
   for (const option of $("permission-mode").options) {
     const claudeOnly = option.value === "acceptEdits" || option.value === "auto";
@@ -817,6 +821,16 @@ function renderBrain() {
       ),
     );
     $("opencode-model").disabled = models.length === 0;
+  }
+  if (antigravity) {
+    const models = state.antigravityModels ?? [];
+    const current = state.antigravityModel ?? "";
+    $("antigravity-model").replaceChildren(
+      ...(models.length ? models : [{ id: current, name: current || "(Antigravity default)" }]).map(
+        (m) => new Option(m.name || m.id, m.id, false, m.id === current),
+      ),
+    );
+    $("antigravity-model").disabled = models.length === 0;
   }
   const noTools = state.canUseTools === false;
   $("mode-work").title = noTools ? "This model cannot use tools" : "Let her work in a project folder; you approve each action";
@@ -910,8 +924,10 @@ function renderMode() {
   $("use-skills").checked = Boolean(state.claudeSkills);
   $("chromerow").hidden = state.mode !== "work" || state.provider !== "claude";
   $("use-chrome").checked = Boolean(state.claudeChrome);
+  $("browserrow").hidden = state.mode !== "work" || state.provider !== "claude" || !state.builtInBrowserAvailable;
+  $("use-browser").checked = Boolean(state.builtInBrowser);
   // A phone can see these and turn them off, but only the computer turns them on (the server refuses it from a phone).
-  for (const id of ["use-setup", "use-skills", "use-chrome"]) {
+  for (const id of ["use-setup", "use-skills", "use-chrome", "use-browser"]) {
     const box = $(id);
     box.disabled = onPhone && !box.checked;
     box.parentElement.classList.toggle("computer-only", box.disabled);
@@ -940,11 +956,12 @@ function renderMode() {
     return;
   }
   const cursor = state.provider === "cursor";
-  const acp = cursor || state.provider === "opencode";
+  const antigravity = state.provider === "antigravity";
+  const acp = cursor || state.provider === "opencode" || antigravity;
   const resume = acp ? state.sessionId ?? "" : `claude --resume ${state.sessionId}`;
   const copy = document.createElement("button");
   copy.textContent = "copy";
-  copy.title = acp ? `${cursor ? "Cursor" : "opencode"} session id` : "Continue this conversation in a terminal (only one side should write at a time)";
+  copy.title = acp ? `${cursor ? "Cursor" : antigravity ? "Antigravity" : "opencode"} session id` : "Continue this conversation in a terminal (only one side should write at a time)";
   copy.onclick = () => navigator.clipboard?.writeText(resume).then(() => (copy.textContent = "copied"));
   const pre = !acp && state.allowedTools.length ? `, without asking: ${state.allowedTools.join(", ")}` : "";
   const runEverything = acp && state.permissionMode === "everything" ? (state.provider === "opencode" ? " · Run everything: tools run without asking" : " · Run everything: tools run unless a deny rule blocks them") : "";
@@ -1945,6 +1962,9 @@ $("use-skills").addEventListener("change", () => {
 $("use-chrome").addEventListener("change", () => {
   ws?.send(JSON.stringify({ type: "claude-chrome", value: $("use-chrome").checked }));
 });
+$("use-browser").addEventListener("change", () => {
+  ws?.send(JSON.stringify({ type: "built-in-browser", value: $("use-browser").checked }));
+});
 $("effort").addEventListener("change", () => {
   ws?.send(JSON.stringify({ type: "effort", value: $("effort").value }));
 });
@@ -1960,6 +1980,9 @@ $("cursor-model").addEventListener("change", () => {
 });
 $("opencode-model").addEventListener("change", () => {
   ws?.send(JSON.stringify({ type: "provider", provider: "opencode", model: $("opencode-model").value }));
+});
+$("antigravity-model").addEventListener("change", () => {
+  ws?.send(JSON.stringify({ type: "provider", provider: "antigravity", model: $("antigravity-model").value }));
 });
 $("mode-chat").addEventListener("click", () => {
   wantWork = false;
