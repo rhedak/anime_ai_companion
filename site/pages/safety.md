@@ -8,7 +8,7 @@ The server can run an agent that edits files and runs commands, so it is built t
 
 ## What leaves your computer
 
-Only the conversation your own brain sends to its provider: for Claude Code, to Anthropic; for Cursor, to Cursor;
+Only the conversation your own brain sends to its provider: for Claude Code, to Anthropic; for Grok Build (previously Cursor), to Grok Build (previously Cursor);
 for opencode, to whatever model it uses. With Ollama nothing leaves at all. Files stay on this machine. The app has
 no analytics and makes no network call of its own, except fetching the creator once if it is missing, and talking to
 your Ollama host if you use one (by default on your own machine).

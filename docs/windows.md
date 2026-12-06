@@ -17,7 +17,7 @@ what to send.
 4. Your browser opens at <http://127.0.0.1:3737>. Leave the black window open while you use her; closing it stops her.
 
 Next time, double-click `windows-start.bat` again; it skips what is already there. Under *Brain* in the page you can switch to
-Claude Code, Cursor or Ollama if you have one of them.
+Claude Code, Grok Build (previously Cursor) or Ollama if you have one of them.
 
 ## Installing opencode from the page
 
@@ -34,7 +34,7 @@ If the card does not appear, or you want to be sure which opencode she uses, typ
 
 - **Where things live.** Your chat, settings and her look are in the app's `data\` folder; the creator is kept in `%USERPROFILE%\.anaico\creator`.
 - **Claude Code on Windows.** Use its own installer (it gives a real `claude.exe`). One installed through npm is a `.cmd` shim, which
-  works for opencode and Cursor but is not a good fit for Claude's long launch arguments.
+  works for opencode and Grok Build (previously Cursor) but is not a good fit for Claude's long launch arguments.
 - **Work mode.** Letting her edit files and run commands works the same way as elsewhere (every change asks first). `!command` in
   the chat runs through `cmd.exe`.
 - **Choosing a folder.** The "choose a folder" button opens the standard Windows folder dialog (a small PowerShell script, fixed text, with the

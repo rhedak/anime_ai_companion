@@ -653,7 +653,7 @@ test("asked to chat, or for what only a model could do, she says plainly that th
   for (const text of ["can we chat?", "let's talk", "how are you", "who are you?", "what is your name", "tell me a joke", "write me a poem", "explain quantum physics", "what do you think about cats"]) {
     const answer = say(text).text;
     assert.match(answer, /^\[emotion:happy\]/, text);
-    assert.match(answer, /no language model[^]*Claude Code, Cursor or opencode[^]*\[Ollama\]\(https:\/\/ollama\.com\)/, text);
+    assert.match(answer, /no language model[^]*Claude Code, Grok Build \(previously Cursor\) or opencode[^]*\[Ollama\]\(https:\/\/ollama\.com\)/, text);
     assert.doesNotMatch(answer, /\[avatar|\[gesture/, text);
   }
   // things she can do are not mistaken for chatting

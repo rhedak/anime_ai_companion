@@ -35,7 +35,7 @@ export interface CursorOptions {
 interface PendingPermission extends AcpPermission {}
 
 /**
- * One Cursor agent over ACP (`cursor-agent acp`). The same pause as the IDE:
+ * One Grok Build (previously Cursor) agent over ACP (`cursor-agent acp`). The same pause as the IDE:
  * `session/request_permission` waits until the approval card answers. Run
  * Everything is the process started with `--force`; leaving it starts again
  * without that flag and reloads the session.
@@ -321,7 +321,7 @@ export class CursorProvider implements Provider {
     await this.request("session/set_mode", { sessionId, modeId });
     this.appliedMode = modeId;
     const wanted = pickCursorModel(this.models, this.config.model);
-    if (this.config.model.trim() && !wanted) throw new Error(`Unknown Cursor model "${this.config.model}".`);
+    if (this.config.model.trim() && !wanted) throw new Error(`Unknown Grok Build (previously Cursor) model "${this.config.model}".`);
     if (wanted && wanted !== this.currentModelId) {
       await this.request("session/set_config_option", { sessionId, configId: "model", value: wanted });
       this.currentModelId = wanted;
@@ -333,7 +333,7 @@ export class CursorProvider implements Provider {
     try {
       await this.sync();
       if (token !== this.token || !this.listener) return;
-      if (!this.sessionIdValue) throw new Error(this.lastError ?? "Cursor agent has no session.");
+      if (!this.sessionIdValue) throw new Error(this.lastError ?? "Grok Build (previously Cursor) agent has no session.");
       await this.request("session/prompt", {
         sessionId: this.sessionIdValue,
         prompt: promptBlocks(this.persona(this.config), text, images),
@@ -376,7 +376,7 @@ export class CursorProvider implements Provider {
   private turnErrorText(detail: string): string {
     if (!/^internal error\b/i.test(detail.trim())) return detail;
     const said = this.stderrText();
-    if (!said) return `${detail}. Cursor did not say why; the server log (data/server.log) may have more.`;
+    if (!said) return `${detail}. Grok Build (previously Cursor) did not say why; the server log (data/server.log) may have more.`;
     return cursorErrorText(`${detail}. cursor-agent said: ${said.slice(-400)}`, process.env);
   }
 
@@ -393,7 +393,7 @@ export class CursorProvider implements Provider {
       this.waiters.delete(msg.id);
       // cursor-agent often says the real reason in error.data.message ("Authentication required. Please run 'agent login' ..."); the bare message is only "Internal error" or similar
       const detail = typeof msg.error?.data?.message === "string" ? msg.error.data.message.trim() : "";
-      if (msg.error) waiter.reject(new Error(detail || msg.error.message || "Cursor agent error"));
+      if (msg.error) waiter.reject(new Error(detail || msg.error.message || "Grok Build (previously Cursor) agent error"));
       else waiter.resolve(msg.result);
       return;
     }
@@ -428,7 +428,7 @@ export class CursorProvider implements Provider {
 
   private request(method: string, params: unknown): Promise<unknown> {
     const proc = this.proc;
-    if (!proc) return Promise.reject(new Error(this.lastError ?? "Cursor agent is not running."));
+    if (!proc) return Promise.reject(new Error(this.lastError ?? "Grok Build (previously Cursor) agent is not running."));
     const id = this.nextId++;
     return new Promise((resolve, reject) => {
       this.waiters.set(id, { resolve, reject });
@@ -466,7 +466,7 @@ export class CursorProvider implements Provider {
     const proc = this.proc;
     this.proc = null;
     this.appliedCwd = "";
-    this.failWaiters("Cursor agent stopped.");
+    this.failWaiters("Grok Build (previously Cursor) agent stopped.");
     proc?.kill();
   }
 }

@@ -50,7 +50,7 @@ test("no brain at all is a failure; a single missing brain is only a note", asyn
   assert.ok(none.some((l) => l.level === "fail" && /No brain found/.test(l.text)));
   const one = await checkAll(machine());
   assert.ok(!one.some((l) => l.level === "fail"));
-  assert.ok(one.some((l) => l.level === "warn" && /Cursor: not found/.test(l.text)), "a brain you do not use is only a warning");
+  assert.ok(one.some((l) => l.level === "warn" && /Grok Build \(previously Cursor\): not found/.test(l.text)), "a brain you do not use is only a warning");
   assert.ok(one.some((l) => l.level === "warn" && /opencode: not found/.test(l.text)));
 });
 

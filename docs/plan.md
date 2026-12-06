@@ -1,6 +1,6 @@
 # Plan: what comes next
 
-Updated 2026-10-14. Everything that was planned before this and is done (Cursor, opencode and Ollama as brains; character cards; her
+Updated 2026-10-14. Everything that was planned before this and is done (Grok Build (previously Cursor), opencode and Ollama as brains; character cards; her
 notes about you; speech input; queued messages; skills; `--doctor`; the server tests) is in the README and in git, and is not repeated here.
 This file is only what is still open. Everything here keeps the rules in `AGENTS.md`: loopback only, nothing from a model is injected as
 HTML, permission modes stay in memory, and the cache-friendly way of talking to Claude is not broken.
@@ -94,8 +94,8 @@ Written 2026-10-13, paused for the day. An outside review (issue #1) found the t
 **What is left of `server.ts`, in the order I would do it**
 
 A. **Sessions and `/resume`** → `sessions-service.ts`: `resumeCommand`, `resumeAcp`, `resumeCommandLine`, `ago`, the two listings, the
-   Cursor and opencode "remember model" part. Test first: a Claude session file on disk (the harness already writes one for the cold
-   conversation), `/resume` lists it, `/resume 1` rebuilds the chat log from it. The Cursor and opencode paths have unit tests for the
+   Grok Build (previously Cursor) and opencode "remember model" part. Test first: a Claude session file on disk (the harness already writes one for the cold
+   conversation), `/resume` lists it, `/resume 1` rebuilds the chat log from it. The Grok Build (previously Cursor) and opencode paths have unit tests for the
    protocol but none at server level; leave their behaviour alone and only move it.
 B. **Mode and settings actions** → `actions.ts` (name to be decided): `cannotChange`, `switchMode`, `changeEffort`, `changeClaudeSetup`,
    `changePermissionMode`, `rename`, `chooseFolder`, `stopWork`, `runBang`. This is the coupled one: `mode`, `permissionMode` and
@@ -298,5 +298,5 @@ address. The build follows the GPU: `q4f16_1` where WebGPU has `shader-f16`, els
 - **Local tool use is only as good as the model.** The app cannot make a weak model safe or competent. The approval card is the only gate,
   which is why no looser Ollama mode exists and the docs warn about it.
 - **Context.** Tool output can overflow a small `num_ctx`; truncate and say so.
-- **Provider differences.** A change that touches the persona or notes must say what Claude Code, Cursor, opencode and Ollama each do now;
-  they differ in system prompts (Cursor and opencode prepend the persona to the user message).
+- **Provider differences.** A change that touches the persona or notes must say what Claude Code, Grok Build (previously Cursor), opencode and Ollama each do now;
+  they differ in system prompts (Grok Build (previously Cursor) and opencode prepend the persona to the user message).

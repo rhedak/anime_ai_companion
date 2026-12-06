@@ -11,7 +11,7 @@ import WebSocket from "ws";
 
 /**
  * Runs a throwaway copy of the whole app (its own data/, a random port) against a stand-in `claude`, and gives tests a websocket
- * client. A real `claude`, Cursor or Ollama is never started: the stand-in is the only `claude` on the server's PATH, and nothing
+ * client. A real `claude`, Grok Build (previously Cursor) or Ollama is never started: the stand-in is the only `claude` on the server's PATH, and nothing
  * here touches the real data/ or login. Used by test/server.test.ts.
  */
 

@@ -4,7 +4,7 @@ Status: layers 1a and 1b (a phone that asks, `src/remote-ask.ts`, the `remote-as
 
 ## Why
 
-Claude's Remote Control lets a phone choose Manual, Accept edits, Plan and Auto (not Bypass) and answer permission prompts, trusting an enrolled device, TLS, and the user's account. Our phone can choose Manual, Plan and (for Cursor and opencode) Run everything, but not Accept edits or Auto, because our boundary is weaker: one shared secret in a link, over plain `http` on the local network (`src/lan.ts`). Today:
+Claude's Remote Control lets a phone choose Manual, Accept edits, Plan and Auto (not Bypass) and answer permission prompts, trusting an enrolled device, TLS, and the user's account. Our phone can choose Manual, Plan and (for Grok Build (previously Cursor) and opencode) Run everything, but not Accept edits or Auto, because our boundary is weaker: one shared secret in a link, over plain `http` on the local network (`src/lan.ts`). Today:
 
 - one token for every device, saved in `data/lan-token` across restarts, shown in the links and QR code;
 - the cookie holds that token itself (`sessionCookie`, a year), so a leaked cookie or screenshot is a password;
@@ -22,7 +22,7 @@ So the work is to make the boundary stronger first, then loosen what a phone may
 - What it does not do: it is still `http`, so someone on the network can read the cookie. That is layer 2's job, and the docs say so.
 
 **1b. A phone asks, the computer answers.** A request from a phone that is refused today is raised as a card on the computer instead: "Galaxy A54 asks to turn on Accept edits: Allow this session / Deny". Only a socket on this computer can answer; it expires in two minutes; with no local page open the phone is told "not possible now, open the app on the computer". A plain Allow is memory only, so every start is back to Ask. (Changed 2026-10-27 at the owner's request: for Accept edits and Auto the card also offers "Always for this phone", kept on the device record, ended by `/phone revoke`; Run everything and `/memory auto` stay one-time.)
-- A paired phone may *ask* for: Accept edits, Auto (Claude), Run everything (Cursor, opencode: **this tightens today's rule**, which lets a phone choose it), and `/memory auto`.
+- A paired phone may *ask* for: Accept edits, Auto (Claude), Run everything (Grok Build (previously Cursor), opencode: **this tightens today's rule**, which lets a phone choose it), and `/memory auto`.
 - Not askable from a browser phone, only from the Android app of layer 2: `/setup on`, `/skills on`, `/chrome on` (they load the user's hooks, skills or Chrome, i.e. code).
 - Never from a phone, as now: `!commands`, `/restart`, the folder dialog, importing or resetting a card, installing a brain, persona and note edits. Remote Control does not offer them either.
 - The new pieces: a `remote-ask` message type to local sockets, an `ask-answer` back, the grant held beside `permissionMode`, and `remoteBlocked` / `remoteBlockedMode` consulting the grant.

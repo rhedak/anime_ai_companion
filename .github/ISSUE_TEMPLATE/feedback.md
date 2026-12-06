@@ -3,7 +3,7 @@ name: I tried it
 about: Tell us how the first try went (what worked, where you got stuck)
 ---
 
-**What did you try, and with which brain?** (Claude Code, Cursor, opencode or Ollama; chat or work mode; computer or phone)
+**What did you try, and with which brain?** (Claude Code, Grok Build (previously Cursor), opencode or Ollama; chat or work mode; computer or phone)
 
 **What worked?**
 

@@ -26,7 +26,7 @@ Build A first. B only if A leaves a real gap.
 - `src/turn-service.ts`, in the `done` event of a chat-mode turn (`makeTagApplier` already knows what tags the reply had: `activityDone`, avatar tags, outfit).
 - The matching rules in one small module (`src/intent.ts`) with the reader import, so they are tested apart from the server.
 - Chat mode only, as every tag is. Never in work mode.
-- Brains: Ollama and opencode (`provider.name`), not Claude Code or Cursor. A setting is not needed; if a Claude user reports the same gap, widen it.
+- Brains: Ollama and opencode (`provider.name`), not Claude Code or Grok Build (previously Cursor). A setting is not needed; if a Claude user reports the same gap, widen it.
 - Never when a card or a scene (`/play`) is active, never twice for one message, and `/clear` and the stop button still win.
 
 ## Tests

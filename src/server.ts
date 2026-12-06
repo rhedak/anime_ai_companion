@@ -284,9 +284,9 @@ function stopScene(): void {
   }
 }
 
-// Not saved: every start is Ask, except when Cursor's own CLI never asks, in which case Run everything so the menu matches it.
+// Not saved: every start is Ask, except when Grok Build's own CLI never asks, in which case Run everything so the menu matches it.
 let permissionMode: PermissionMode = "manual";
-/** Why Run everything is on, when Cursor's CLI chose it. Told to each new page until the mode is changed. */
+/** Why Run everything is on, when Grok Build's CLI chose it. Told to each new page until the mode is changed. */
 let cursorEverythingNotice: string | null = null;
 /** Like the permission mode, never saved: hooks run commands, so each start begins isolated. */
 let claudeSetup = false;
@@ -312,7 +312,7 @@ if (settings.provider !== "ollama" && !brainThere(settings.provider)) {
   else basicMode = true;
 }
 if (basicMode) mode = "chat"; // no tools to work with
-// Cursor's own "unrestricted" never sends an approval request, so Ask would be a lie. Start in Run everything instead.
+// Grok Build's own "unrestricted" never sends an approval request, so Ask would be a lie. Start in Run everything instead.
 if (!basicMode && settings.provider === "cursor" && cursorApprovalMode() === "unrestricted") {
   permissionMode = "everything";
   cursorEverythingNotice = CURSOR_EVERYTHING_NOTICE;
@@ -465,7 +465,7 @@ const meterInfo = () => {
   };
 };
 
-/** Cursor and opencode both speak ACP, so share the session, model and resume plumbing. */
+/** Grok Build (previously Cursor) and opencode both speak ACP, so share the session, model and resume plumbing. */
 type AcpBrain = CursorProvider | OpenCodeProvider;
 const acpBrain = (): AcpBrain | null => (provider instanceof CursorProvider || provider instanceof OpenCodeProvider ? provider : null);
 const cursorBrain = () => (provider instanceof CursorProvider ? provider : null);
@@ -658,7 +658,7 @@ async function switchMode(wanted: Mode, dir: unknown, say: Say): Promise<void> {
           ? `Ollama does not report that ${settings.ollamaModel || "this model"} can use tools, so work mode is off for it. Pick a tool-capable model (a recent Qwen or Llama, for example), or, if you know this one works, start the server with COMPANION_OLLAMA_TOOLS=${settings.ollamaModel || "<model>"}.`
           : basicMode
             ? "Work mode needs a brain, and none is installed yet. opencode is the easiest (free, no account): press the Install opencode card, or run npm install -g opencode-ai and restart this app."
-            : "This model cannot use tools. Switch to Claude Code, Cursor, opencode or a tool-capable Ollama model for work mode.",
+            : "This model cannot use tools. Switch to Claude Code, Grok Build (previously Cursor), opencode or a tool-capable Ollama model for work mode.",
       );
     }
     const folder = typeof dir === "string" && dir.trim() ? dir : settings.projectDir;
@@ -868,10 +868,10 @@ async function rename(input: string, say: Say): Promise<void> {
 function changePermissionMode(value: PermissionMode, say: Say): void {
   if (!provider.canUseTools) say("This model cannot use tools, so there are no permissions.");
   else if (value === "everything" && !everythingBrains.includes(settings.provider)) {
-    say("Run everything is a Cursor, opencode or local model mode. Claude stays on Ask, Plan, Accept edits or Auto.");
+    say("Run everything is a Grok Build (previously Cursor), opencode or local model mode. Claude stays on Ask, Plan, Accept edits or Auto.");
   } else if (settings.provider !== "claude" && (value === "auto" || value === "acceptEdits")) {
     say(
-      `${settings.provider === "cursor" ? "Cursor" : settings.provider === "opencode" ? "opencode" : "A local model"} here has Ask, Plan and Run everything. Auto and Accept edits are Claude Code modes.`,
+      `${settings.provider === "cursor" ? "Grok Build (previously Cursor)" : settings.provider === "opencode" ? "opencode" : "A local model"} here has Ask, Plan and Run everything. Auto and Accept edits are Claude Code modes.`,
     );
   } else {
     permissionMode = value;
@@ -881,7 +881,7 @@ function changePermissionMode(value: PermissionMode, say: Say): void {
     if (value === "everything") {
       say(
         settings.provider === "cursor"
-          ? "Run everything: she runs tools without a card, unless Cursor still asks. A deny rule still blocks. This resets to Ask the next time the server starts."
+          ? "Run everything: she runs tools without a card, unless Grok Build (previously Cursor) still asks. A deny rule still blocks. This resets to Ask the next time the server starts."
           : settings.provider === "ollama"
             ? "Run everything: the local model runs every command, file write and edit without a card, and the app does not check what they do. Only the folder limits apply. This resets to Ask the next time the server starts."
             : "Run everything: opencode runs every tool without a card. This resets to Ask the next time the server starts.",
@@ -1300,7 +1300,7 @@ const slashCommands: Record<
     run: async ({ args, say }) => {
       if (settings.provider === "ollama") return say("Pick the Ollama model in the dropdown.");
       if (settings.provider === "cursor" || settings.provider === "opencode") {
-        const label = settings.provider === "cursor" ? "Cursor" : "opencode";
+        const label = settings.provider === "cursor" ? "Grok Build (previously Cursor)" : "opencode";
         if (!args) return say(`Model: ${shownModel() || `(waiting for ${label})`}`);
         const blocked = cannotChange();
         if (blocked) return say(blocked);
@@ -1326,7 +1326,7 @@ const slashCommands: Record<
   chat: { help: "switch to chat mode (no tools)", run: ({ say }) => switchMode("chat", undefined, say) },
   work: { help: "switch to work mode, optionally for a folder: /work ~/project", run: ({ args, say }) => switchMode("work", args, say) },
   permissions: {
-    help: "ask, plan, accept (edits), auto (Claude), or everything (Cursor, opencode, a local model): how work mode handles approvals",
+    help: "ask, plan, accept (edits), auto (Claude), or everything (Grok Build (previously Cursor), opencode, a local model): how work mode handles approvals",
     run: ({ args, say }) => {
       const key = args.toLowerCase();
       const wanted = Object.hasOwn(permissionNames, key) ? permissionNames[key] : undefined;
@@ -1670,14 +1670,14 @@ function ago(date: Date): string {
 
 let lastAcpListing: { id: string; title: string; modified: Date }[] = [];
 
-/** Cursor and opencode keep the conversation in their own session. The on-screen log is ours, so resuming starts that screen clean. */
+/** Grok Build (previously Cursor) and opencode keep the conversation in their own session. The on-screen log is ours, so resuming starts that screen clean. */
 async function resumeAcp(args: string, say: Say): Promise<void> {
   const acp = acpBrain();
   if (!acp) return;
   const blocked = cannotChange();
   if (blocked) return say(blocked);
   const cwd = sessionCwd();
-  const label = settings.provider === "cursor" ? "Cursor" : "opencode";
+  const label = settings.provider === "cursor" ? "Grok Build (previously Cursor)" : "opencode";
   if (!args) {
     try {
       lastAcpListing = await acp.listSessions(cwd);
@@ -1705,7 +1705,7 @@ async function resumeAcp(args: string, say: Say): Promise<void> {
 
 async function resumeCommand(args: string, say: Say): Promise<void> {
   if (settings.provider === "cursor" || settings.provider === "opencode") return resumeAcp(args, say);
-  if (!provider.resume) return say("/resume needs Claude Code, Cursor or opencode; this model has no saved sessions.");
+  if (!provider.resume) return say("/resume needs Claude Code, Grok Build (previously Cursor) or opencode; this model has no saved sessions.");
   const blocked = cannotChange();
   if (blocked) return say(blocked);
   const cwd = sessionCwd();
@@ -2076,7 +2076,7 @@ wss.on("connection", (ws) => {
       const switching = settings.provider !== msg.provider || basicMode;
       basicMode = false;
       settings.provider = msg.provider;
-      // Cursor's CLI already runs without asking: match it when she is switched onto Cursor, and say so once.
+      // Grok Build's CLI already runs without asking: match it when she is switched onto Grok Build (previously Cursor), and say so once.
       if (switching && settings.provider === "cursor" && cursorApprovalMode() === "unrestricted") {
         permissionMode = "everything";
         cursorEverythingNotice = CURSOR_EVERYTHING_NOTICE;
@@ -2101,7 +2101,7 @@ wss.on("connection", (ws) => {
       provider.configure(sessionConfig());
       if (settings.provider === "ollama") await ollamaBrain.checkTools(); // waited for, so the page hears the new model's answer once, not "no tools" first
       if (provider instanceof CursorProvider || provider instanceof OpenCodeProvider) {
-        const label = provider instanceof CursorProvider ? "Cursor" : "opencode";
+        const label = provider instanceof CursorProvider ? "Grok Build (previously Cursor)" : "opencode";
         try {
           await provider.whenReady();
           await rememberAcpModel();

@@ -48,7 +48,7 @@ so openly.
 
 **This project was built with AI, and you should know that.** The code of this repository and the code of the
 [character creator](https://github.com/rhedak/anime-character-creator) behind it were written with AI coding agents,
-directed by their owner: mostly **Claude Code** (Anthropic), with some work done with **Cursor** (using Grok models)
+directed by their owner: mostly **Claude Code** (Anthropic), with some work done with **Grok Build (previously Cursor)** (using Grok models)
 and **opencode** (using the free "Big Pickle" model). AI-written code can be wrong. There is an automated test suite
 and safety rules written into the code (see [Safety and privacy](safety.html)), but treat this as you would any
 software you have not read line by line.
@@ -72,7 +72,7 @@ software you have not read line by line.
 - [`ws`](https://github.com/websockets/ws) for WebSockets and [`qrcode-generator`](https://github.com/kazuhikoarase/qrcode-generator)
   for the phone QR code.
 - This documentation is built with [`marked`](https://github.com/markedjs/marked).
-- Not affiliated with or endorsed by Anthropic, Cursor, opencode, Ollama, Crypton Future Media, Warner Bros., Wizarding World or any other company
+- Not affiliated with or endorsed by Anthropic, Grok Build (previously Cursor), opencode, Ollama, Crypton Future Media, Warner Bros., Wizarding World or any other company
   named here.
 
 ## Contributing

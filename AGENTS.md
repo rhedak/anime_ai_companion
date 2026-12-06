@@ -1,7 +1,7 @@
 # Notes for agents
 
 A local anime companion. The browser talks to a Node server; a provider is the brain
-(Claude Code, Cursor, or Ollama); a worker thread running the creator's TypeScript draws her. The README is the short product
+(Claude Code, Grok Build (previously Cursor), or Ollama); a worker thread running the creator's TypeScript draws her. The README is the short product
 description (the full documentation is the site, `site/`); this file is what an agent needs beyond it. Find which of these the user wants:
 
 - **Run it** (use the app): the first section.
@@ -11,7 +11,7 @@ description (the full documentation is the site, `site/`); this file is what an 
 ## Run it
 
 You need Node 22.18+ and one brain: Claude Code (`claude` installed and signed in),
-Cursor (`cursor-agent`), opencode, or Ollama. It runs on the user's own machine with their own login.
+Grok Build (`cursor-agent`, previously Cursor), opencode, or Ollama. It runs on the user's own machine with their own login.
 
 Clone both repos **side by side** (the drawing code is a separate repo), the creator at the release this version pins
 (`creator.ref` in `package.json`; its `main` may be ahead, and a test keeps these commands in step with the pin):
@@ -115,7 +115,7 @@ Keep the user's changes where updates do not overwrite them, and tell them when 
 - **The user's own image server** (`src/studio/local-server.ts`, the panel's *Start my own image server*, `/studio python`, `/studio server`): the app runs `<python> <script> --port <n> --device <d>` of two whole paths the user typed, as a child process with no shell, only after a card that shows the command and what it reads, only for a loopback address, only from this computer, never at launch or by the brain, with the app's environment minus every variable ending in KEY, TOKEN, SECRET or PASSWORD. Memory only; it stops with Stop, the studio turning off, or the service closing. Tests run a real stand-in (`process.execPath` as the Python); nothing starts a real model.
 - **The handover prompt** (`src/studio/handover.ts`, `/studio handover`, the panel's *Hand over to an AI agent…*): text the user copies into any AI agent of their choice, linking the agent guide on the site (`site/pages/agent-guide.md`). It works with the studio off, from this computer only, and the app sends nothing anywhere; keep it that way, and keep the guide in step with the file names in `docs/frame-packs.md`.
 - **The browser backend** (`src/studio/chrome-backend.ts`, `/studio backend grok-web`, docs/pack-studio.md) draws on grok.com/imagine with the user's own Chrome: for each picture it starts its own `claude -p --chrome` with one built-in tool (`Read`, allowed for its own job folder only) and the extension's tools allowed, from a fixed task. **This is the one deliberate exception to "each browser action comes through the approval card"**: the user approves once, on the studio's card, which says what it uses (Claude's and the site's allowance), how slow it is, that the user stays at the computer, that automating a site may break its terms, and that the process may use their Chrome until the pack is done. It is opt-in at every start like the studio, refused from a phone, never started by the brain, and nothing outside the studio may use it.
-- **The by-hand maker** (`src/studio/assisted.ts`, `/studio backend assisted`, the page's `.studio-assist` box in `public/studio.js`): the one image maker that needs no brain, no site and no key, so it is the route for Cursor, opencode and Ollama (a script-driven Chrome was tried and dropped, docs/pack-studio.md). For each picture it writes `assist/<n>-in.png` and `<n>-prompt.txt` into the job's folder, tells the service (`onAssist`: an `assist` event from the worker, or a direct call for one picture), and polls for `<n>-out.<png|jpg|webp>`. The page shows the picture and the words and takes the result by drop, paste or file (`studio-assist-result`, a picture under the same 5 MB cap as attachments, decoded and re-encoded as PNG by the service before it is written; a bad file is said at once and the same request stays open). The hand-over is a folder, not a message, so it works the same in the studio's worker thread and in the main thread. No approval card is needed for one picture (nothing is sent anywhere); a pack's card says what it asks of the user. It has no time limit, so every wait must be stoppable: `studio-cancel` aborts a single picture (`frameAbort`) and stops a job, and both clear the request. `maxTries` is 1 (a person is not asked to redo a picture by itself; the review flags it). Refused from a phone like all studio messages.
+- **The by-hand maker** (`src/studio/assisted.ts`, `/studio backend assisted`, the page's `.studio-assist` box in `public/studio.js`): the one image maker that needs no brain, no site and no key, so it is the route for Grok Build (previously Cursor), opencode and Ollama (a script-driven Chrome was tried and dropped, docs/pack-studio.md). For each picture it writes `assist/<n>-in.png` and `<n>-prompt.txt` into the job's folder, tells the service (`onAssist`: an `assist` event from the worker, or a direct call for one picture), and polls for `<n>-out.<png|jpg|webp>`. The page shows the picture and the words and takes the result by drop, paste or file (`studio-assist-result`, a picture under the same 5 MB cap as attachments, decoded and re-encoded as PNG by the service before it is written; a bad file is said at once and the same request stays open). The hand-over is a folder, not a message, so it works the same in the studio's worker thread and in the main thread. No approval card is needed for one picture (nothing is sent anywhere); a pack's card says what it asks of the user. It has no time limit, so every wait must be stoppable: `studio-cancel` aborts a single picture (`frameAbort`) and stops a job, and both clear the request. `maxTries` is 1 (a person is not asked to redo a picture by itself; the review flags it). Refused from a phone like all studio messages.
 - **Pack archives** (`src/pack-archive.ts`, `src/pack-index.ts`, `src/pack-install.ts`, `docs/pack-archives.md`): a build tool turns a folder of lossless WebP
   frames into a patch archive (rest and pose frames stored whole, blink and talk frames as a lossless crop of the pixels that changed) and
   restores a folder `readPack` already understands. `packs/index.schema.json` is the download index (`id`, name, version, frame count, sizes,
@@ -222,7 +222,7 @@ is opted in.
 - `server.ts` holds a message back with a card when the cache has gone cold on a big conversation
   (`src/cache-guard.ts`). Do not send around it.
 
-**Cursor** (`src/providers/cursor.ts`) is `cursor-agent acp`, the Agent Client Protocol on
+**Grok Build (previously Cursor)** (`src/providers/cursor.ts`) is `cursor-agent acp`, the Agent Client Protocol on
 stdin/stdout. Spawn `cursor-agent`. A command named `agent` is not necessarily that binary.
 
 - The headless SDK (`@cursor/sdk`) runs tools with no approval callback. Do not use it for work mode.
@@ -230,16 +230,16 @@ stdin/stdout. Spawn `cursor-agent`. A command named `agent` is not necessarily t
   `reject-once`. Those are the existing card buttons. No answer means the tool does not run.
 - Chat is ACP mode `ask` (read-only). Plan is `plan`. Anything else in work mode is `agent`.
 - **The CLI's own `approvalMode` decides whether it asks at all.** With `"approvalMode": "unrestricted"` in `~/.cursor/cli-config.json` cursor-agent never sends `session/request_permission` (measured with
-  2026.10.14: an Ask-mode edit changed the file with no card), so the app's Ask would be a lie. `cursorApprovalMode()` (`src/providers/cursor-acp.ts`) reads that file (never writes it). When Cursor is the brain and that file says `"unrestricted"`, the app starts in Run everything and says so (`CURSOR_EVERYTHING_NOTICE`); it is still memory only, so the next start is Ask again unless the file still says unrestricted. `notReady` in `src/server.ts` still refuses to send in work mode + Ask while it says "unrestricted". ACP has no mode that asks every time to switch to.
+  2026.10.14: an Ask-mode edit changed the file with no card), so the app's Ask would be a lie. `cursorApprovalMode()` (`src/providers/cursor-acp.ts`) reads that file (never writes it). When Grok Build (previously Cursor) is the brain and that file says `"unrestricted"`, the app starts in Run everything and says so (`CURSOR_EVERYTHING_NOTICE`); it is still memory only, so the next start is Ask again unless the file still says unrestricted. `notReady` in `src/server.ts` still refuses to send in work mode + Ask while it says "unrestricted". ACP has no mode that asks every time to switch to.
 - **Run Everything** is `cursor-agent --force`, work mode only, chosen in the menu, not saved.
   `--auto-review` is not honoured by ACP, so Auto and Accept edits stay Claude-only. Do not
-  pretend they work for Cursor.
+  pretend they work for Grok Build (previously Cursor).
 - ACP `session/new` has no system-prompt field. The persona is prepended to the user message.
 - Model ids come from that session's catalog. Do not hardcode Composer or Grok ids; they change.
-- Tests must not need a Cursor login or a live agent. Fake the ACP process, as `test/cursor-acp.test.ts` does.
+- Tests must not need a Grok Build (previously Cursor) login or a live agent. Fake the ACP process, as `test/cursor-acp.test.ts` does.
 
 **opencode** (`src/providers/opencode.ts`) is `opencode acp`, the same Agent Client Protocol
-Cursor speaks, so `server.ts` shares the session, model and resume plumbing between both
+Grok Build (previously Cursor) speaks, so `server.ts` shares the session, model and resume plumbing between both
 (`acpBrain`, `resumeAcp`). Spawn `opencode`; `--pure` keeps external plugins out of the run, but
 opencode 2.x (`@opencode/cli`) removed that flag and its ACP command exits 1 on "Unrecognized
 flag: --pure", so the version is read once (`opencode --version`) and the flag is only passed
@@ -254,14 +254,14 @@ A command named `agent` is not necessarily that binary.
   env (`OPENCODE_DISABLE_PROJECT_CONFIG=1`) that leaves the project's config, plugins and MCP
   servers unloaded.
 - With no model chosen (`opencodeModel` null), the app sets the free `opencode/big-pickle` when this opencode lists it (`defaultOpenCodeModel` in `src/providers/opencode-acp.ts`), because opencode's own default follows the environment: with an `OPENAI_API_KEY` set it starts on a paid OpenAI model. A pick in the menu is saved and wins; it is never saved for the default.
-- Approvals are the same `session/request_permission` card as Cursor; the permission parser is
+- Approvals are the same `session/request_permission` card as Grok Build (previously Cursor); the permission parser is
   shared (`permissionResult` in `cursor-acp.ts`). Auto and Accept edits stay Claude-only. There is
   no opencode `--force`, so Run Everything is not a flag: the opt-in **Everything** permission mode
   hands opencode a `{"*": "allow"}` permission config (`opencodeConfig()`), stays out of memory
   after a restart, and switches between the modes by restarting the process (the launch key covers
   the config). The menu is Ask, Plan and Everything.
 - `session/new` answers `configOptions` (a `model` option with `provider/model` values, plus a
-  `mode` option) instead of Cursor's `models`; `parseModels` handles both shapes. Do not hardcode
+  `mode` option) instead of Grok Build's `models`; `parseModels` handles both shapes. Do not hardcode
   opencode model ids; they change.
 - opencode authenticates with the credentials it already stores, so `initialize` alone suffices;
   do not start an `authenticate` login flow.
@@ -352,7 +352,7 @@ and skip if it is missing. No Python is involved (`pyproject.toml` and `.python-
 `claude` and a fake Ollama (`test/helpers/server.ts`) and drives it over the websocket: queueing, cards, notes, skills,
 work mode, the shell opt-out, local tools and the origin check. It is the net for changing `src/server.ts`, and it needs the
 creator's TypeScript like the renderer tests (it skips without it). Add a test there when you change what the page is
-told. Keep new tests passing without a Claude, Cursor or opencode login. Nothing is skipped on Windows: a fake `claude`, `opencode` or `cursor-agent`
+told. Keep new tests passing without a Claude, Grok Build (previously Cursor) or opencode login. Nothing is skipped on Windows: a fake `claude`, `opencode` or `cursor-agent`
 is a Node script written with `writeStandIn` (`test/helpers/standin.ts`; on Windows it becomes a real `.exe` launcher, because a script cannot be
 started by name and a `.cmd` cannot carry `claude`'s long multi-line arguments), a test that has to say something in a system's own words
 (a shell command, a permission bit, a path) branches on `process.platform` inside the test, and scratch folders are removed with `removeDir`
