@@ -1046,7 +1046,7 @@ describe("work mode", { skip }, () => {
     await enterWork(c);
     const from = c.mark;
     c.send({ type: "permission-mode", value: "everything" });
-    const notice = await c.next((e) => e.type === "notice" && /Run everything is a Cursor, opencode, Antigravity or local model mode/.test(e.text), 5000, from);
+    const notice = await c.next((e) => e.type === "notice" && /Run everything is a Grok Build \(previously Cursor\), opencode, Antigravity or local model mode/.test(e.text), 5000, from);
     assert.ok(notice);
     const mode = [...c.events].reverse().find((e) => e.type === "mode")!;
     assert.equal(mode.permissionMode, "manual");
@@ -1805,7 +1805,7 @@ describe("/phone turns phone access on after a question, and /phone off turns it
       assert.match((await waitHeard(from, (e) => e.type === "notice" && /Asked on the computer/.test(e.text))).text, /turn on Run everything/, "Run everything is asked for too");
       const everyCard = await c.next("remote-ask", 5000, everyAt);
       c.send({ type: "remote-ask-answer", id: everyCard.id, choice: "allow" });
-      assert.match((await waitHeard(from, (e) => e.type === "notice" && /Cursor, opencode, Antigravity or local model/.test(e.text))).text, /Cursor, opencode, Antigravity or local model/, "after the yes the command ran: this brain is Claude, which has no Run everything");
+      assert.match((await waitHeard(from, (e) => e.type === "notice" && /Grok Build \(previously Cursor\), opencode, Antigravity or local model/.test(e.text))).text, /Grok Build \(previously Cursor\), opencode, Antigravity or local model/, "after the yes the command ran: this brain is Claude, which has no Run everything");
       assert.match((await waitHeard(from, (e) => e.type === "notice" && /Allowed on the computer/.test(e.text))).text, /Run everything/);
       from = heard.length;
       ws.send(JSON.stringify({ type: "remote-ask-answer", id: everyCard.id, choice: "allow" }));
@@ -2460,7 +2460,7 @@ describe("/restart", { skip }, () => {
   });
 });
 
-/** Answers the few ACP calls a Cursor start makes, and records the argv it was given. */
+/** Answers the few ACP calls a Grok Build (previously Cursor) start makes, and records the argv it was given. */
 const CURSOR_STUB = `
 const fs = require("fs");
 const send = (o) => console.log(JSON.stringify(o));
@@ -2477,7 +2477,7 @@ require("readline").createInterface({ input: process.stdin }).on("line", (line) 
 });
 `;
 
-describe("Cursor's own unrestricted setting", { skip }, () => {
+describe("Grok Build's own unrestricted setting", { skip }, () => {
   test("the app starts in Run everything and says why, and work mode then passes --force", async () => {
     const server = await startServer({
       settings: { provider: "cursor" },
@@ -2541,7 +2541,7 @@ describe("Cursor's own unrestricted setting", { skip }, () => {
       assert.match((await waitHeard(at, (e) => e.type === "notice")).text, /Asked on the computer: turn on Auto/);
       const autoCard = await c.next("remote-ask", 5000, ask);
       c.send({ type: "remote-ask-answer", id: autoCard.id, choice: "allow" });
-      assert.match((await waitHeard(at, (e) => e.type === "notice" && /Cursor here has Ask, Plan and Run everything/.test(e.text))).text, /Auto and Accept edits are Claude Code modes/, "after the yes it is the same answer the computer would have got");
+      assert.match((await waitHeard(at, (e) => e.type === "notice" && /Grok Build \(previously Cursor\) here has Ask, Plan and Run everything/.test(e.text))).text, /Auto and Accept edits are Claude Code modes/, "after the yes it is the same answer the computer would have got");
       at = heard.length;
       ask = c.mark;
       ws.send(JSON.stringify({ type: "permission-mode", value: "everything" }));

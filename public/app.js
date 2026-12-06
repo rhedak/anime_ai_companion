@@ -658,7 +658,7 @@ const permEls = new Map();
 const menuDescriptions = {
   provider: {
     claude: "Claude Code: the full model, tools in work mode",
-    cursor: "Cursor agent: Composer, Grok and the rest of your account",
+    cursor: "Grok Build (previously Cursor) agent: Composer, Grok and the rest of your account",
     opencode: "opencode: the models your opencode install is signed into",
     antigravity: "Google Antigravity CLI (agy acp): your own local Antigravity install and login",
     ollama: "A model running on your own machine (chat only)",
@@ -772,7 +772,7 @@ function makeMenu(select, title) {
 }
 const providerMenu = makeMenu($("provider"), "Brain");
 const ollamaMenu = makeMenu($("ollama-model"), "Ollama model");
-const cursorMenu = makeMenu($("cursor-model"), "Cursor model");
+const cursorMenu = makeMenu($("cursor-model"), "Grok Build (previously Cursor) model");
 const opencodeMenu = makeMenu($("opencode-model"), "opencode model");
 const antigravityMenu = makeMenu($("antigravity-model"), "Antigravity model");
 const effortMenu = makeMenu($("effort"), "Effort");
@@ -806,7 +806,7 @@ function renderBrain() {
     const models = state.cursorModels ?? [];
     const current = state.cursorModel ?? "";
     $("cursor-model").replaceChildren(
-      ...(models.length ? models : [{ id: current, name: current || "(waiting for Cursor)" }]).map(
+      ...(models.length ? models : [{ id: current, name: current || "(waiting for Grok Build (previously Cursor))" }]).map(
         (m) => new Option(m.name || m.id, m.id, false, m.id === current),
       ),
     );
@@ -962,7 +962,7 @@ function renderMode() {
   const resume = acp ? state.sessionId ?? "" : `claude --resume ${state.sessionId}`;
   const copy = document.createElement("button");
   copy.textContent = "copy";
-  copy.title = acp ? `${cursor ? "Cursor" : antigravity ? "Antigravity" : "opencode"} session id` : "Continue this conversation in a terminal (only one side should write at a time)";
+  copy.title = acp ? `${cursor ? "Grok Build (previously Cursor)" : antigravity ? "Antigravity" : "opencode"} session id` : "Continue this conversation in a terminal (only one side should write at a time)";
   copy.onclick = () => navigator.clipboard?.writeText(resume).then(() => (copy.textContent = "copied"));
   const pre = !acp && state.allowedTools.length ? `, without asking: ${state.allowedTools.join(", ")}` : "";
   const runEverything = acp && state.permissionMode === "everything" ? (state.provider === "cursor" ? " · Run everything: tools run unless a deny rule blocks them" : " · Run everything: tools run without asking") : "";

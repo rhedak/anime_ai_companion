@@ -5,7 +5,7 @@ description: The pieces, the tag protocol that drives her face, and where her da
 # How it works
 
 ```
-browser ──ws── Node server ──┬─ the brain (Claude Code, Cursor, opencode, or Ollama)
+browser ──ws── Node server ──┬─ the brain (Claude Code, Grok Build (previously Cursor), opencode, or Ollama)
                              └─ a worker thread              draws her, via anime-character-creator
 ```
 

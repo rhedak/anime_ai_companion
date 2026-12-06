@@ -16,7 +16,7 @@ export interface Settings {
   provider: ProviderName;
   /** Model used when the provider is Ollama. */
   ollamaModel: string | null;
-  /** Model id from the Cursor agent's catalog. Null until the first session picks one. */
+  /** Model id from the Grok Build (previously Cursor) agent's catalog. Null until the first session picks one. */
   cursorModel: string | null;
   /** Model id from opencode's catalog, `provider/model`. Null means the free `opencode/big-pickle` (src/providers/opencode-acp.ts), not opencode's own default. */
   opencodeModel: string | null;

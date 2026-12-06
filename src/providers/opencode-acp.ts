@@ -33,7 +33,7 @@ export interface AcpEffect {
 /**
  * `opencode acp` has no `--force` equivalent we are allowed to pass: the app's safety rules
  * forbid a skip-permissions flag, so approvals are always handled through the permission config
- * below. Run Everything stays a Cursor-only mode. `--pure` keeps external plugins out of the run,
+ * below. Run Everything stays a Grok Build (previously Cursor)-only mode. `--pure` keeps external plugins out of the run,
  * but opencode 2.x removed that flag (the ACP command then exits 1 with "Unrecognized flag: --pure"),
  * so it is only passed when the installed version still takes it.
  * 
@@ -93,7 +93,7 @@ export function opencodeSupportsPure(version: string): boolean {
  * request with a refusal itself, so she cannot touch the disk (denying them in the config
  * instead sends the model a request with no tools in it, which opencode's free models turn away
  * with "free tier can only be used from within OpenCode"); work with
- * Everything allowed (an opt-in that resets to Ask each server start, the analogue of Cursor's
+ * Everything allowed (an opt-in that resets to Ask each server start, the analogue of Grok Build's
  * Run Everything) lets every tool run; work otherwise forces Ask everywhere except the
  * pre-approved reads the user already trusts. This matters because opencode's own defaults are
  * permissive and would run tools unwatched.

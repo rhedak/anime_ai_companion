@@ -7,7 +7,7 @@
 
 <p align="center">
   <b>A face for your coding agent.</b><br>
-  A free, open-source anime character on <b>your own computer</b>, in front of Claude Code, Cursor, opencode or a local Ollama model.<br>
+  A free, open-source anime character on <b>your own computer</b>, in front of Claude Code, Grok Build (previously Cursor), opencode or a local Ollama model.<br>
   She asks before every command and answers from your phone. Drawn by code, she redraws herself on request;<br>
   in picture packs she dances and plays tennis. And you can have new outfits made for her.
 </p>
@@ -99,7 +99,7 @@ Every picture is checked and tried up to three times, you look at the whole pack
 - **A companion too.** Chat mode is a friend with a face: character cards, her own notes about you, an optional microphone.
 
 ```
-browser ──ws── Node server ──┬─ a brain: Claude Code, Cursor, opencode or Ollama   (the persona and the tools)
+browser ──ws── Node server ──┬─ a brain: Claude Code, Grok Build (previously Cursor), opencode or Ollama   (the persona and the tools)
                              └─ a worker thread (src/render-worker.ts)             draws her, via anime-character-creator
 ```
 
@@ -114,7 +114,7 @@ day whether a newer version exists (it never installs anything).
 
 **Download** the installer for Windows, macOS or Linux from the [Download page](https://rhedak.github.io/anime_ai_companion/download.html) (it also says what your system warns about on the first start, because the app is not signed yet), or **try the [demo](https://rhedak.github.io/anime_ai_companion/demo/)** with nothing installed.
 
-**From source** (Node.js 22.18 or newer, and one brain: Claude Code, Cursor, opencode or Ollama; without one she runs a small built-in script and says so):
+**From source** (Node.js 22.18 or newer, and one brain: Claude Code, Grok Build (previously Cursor), opencode or Ollama; without one she runs a small built-in script and says so):
 
 ```bash
 git clone --branch v0.7.2 https://github.com/rhedak/anime-character-creator.git
@@ -134,7 +134,7 @@ The full documentation is on the **[documentation site](https://rhedak.github.io
 
 - **[Getting started](https://rhedak.github.io/anime_ai_companion/getting-started.html)**: requirements, the `anaico` command, running in the background, every setting, when it does not start
 - **[Chatting with her](https://rhedak.github.io/anime_ai_companion/chatting.html)**: moods, scenes, voice, pictures, `!commands`, long conversations and the usage line
-- **[Brains](https://rhedak.github.io/anime_ai_companion/brains.html)**: Claude Code, Cursor, opencode and local Ollama models
+- **[Brains](https://rhedak.github.io/anime_ai_companion/brains.html)**: Claude Code, Grok Build (previously Cursor), opencode and local Ollama models
 - **[Work mode](https://rhedak.github.io/anime_ai_companion/work-mode.html)** and **[from your phone](https://rhedak.github.io/anime_ai_companion/phone.html)**: approvals, folders, skills, Chrome
 - **[Her looks](https://rhedak.github.io/anime_ai_companion/looks.html)**, **[picture packs](https://rhedak.github.io/anime_ai_companion/picture-packs.html)** and the **[pack studio](https://rhedak.github.io/anime_ai_companion/pack-studio.html)**
 - **[Customising](https://rhedak.github.io/anime_ai_companion/customising.html)**: her persona, notes about you, character cards, the interface
@@ -171,7 +171,7 @@ this once a week at startup (local check only, no network); `COMPANION_NO_NUDGE=
 
 **This project was built with AI, and you should know that.** The code of this repository and the code of the
 [character creator](https://github.com/rhedak/anime-character-creator) behind it were written with AI coding agents,
-directed by their owner: mostly **Claude Code** (Anthropic), with some work done with **Cursor** (using Grok models)
+directed by their owner: mostly **Claude Code** (Anthropic), with some work done with **Grok Build (previously Cursor)** (using Grok models)
 and **opencode** (using the free "Big Pickle" model). AI-written code can be wrong. There is an automated test suite
 and safety rules written into the code (see [Safety in short](#safety-in-short)), but treat this as you would any
 software you have not read line by line.

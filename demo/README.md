@@ -32,7 +32,7 @@ What is here, and how the pieces fit:
   understands several requests in one message (hair, eyes, glasses, hats, a coat, a skirt, hairstyles, presets, moods, gestures, taking things
   off) and answers honestly about anything else. `GREETING` is her first message.
 - Asked to chat, or for anything only a model could do (a joke, a poem, "who are you?"), or for anything the script does not know, she says plainly
-  that the demo has no language model, and points to the real app's brains (Claude Code, Cursor, opencode) and to Ollama with a link to the
+  that the demo has no language model, and points to the real app's brains (Claude Code, Grok Build (previously Cursor), opencode) and to Ollama with a link to the
   setup page. The reply ends on words, because the bubble over her picture shows the tail of a reply as plain text.
 - **Ollama on the visitor's own computer** (`ollama.js`, `model-switch.js`, the top of the same dialog): "Chat with a model…" first offers Ollama. Nothing is
   tried until the visitor presses *Connect to Ollama*; the page then asks `http://localhost:11434` itself (no server of ours is involved, and nothing

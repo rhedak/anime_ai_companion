@@ -1,5 +1,5 @@
 ---
-description: The brains she can run on (Claude Code, Cursor, opencode, Antigravity, Ollama), what each can do, and how to switch.
+description: The brains she can run on (Claude Code, Grok Build (previously Cursor), opencode, Antigravity, Ollama), what each can do, and how to switch.
 ---
 
 # Brains
@@ -8,9 +8,9 @@ The brain is the model that answers you. Pick it from the **Brain** menu under t
 `COMPANION_PROVIDER`. Switching brains starts a new conversation, because they do not share memory. The same
 persona and the same tags drive her face whichever brain you choose.
 
-| | Claude Code | Cursor | opencode | Ollama |
+| | Claude Code | Grok Build (previously Cursor) | opencode | Ollama |
 | --- | --- | --- | --- | --- |
-| Where the model runs | Anthropic | Cursor | whatever your opencode uses | your own machine |
+| Where the model runs | Anthropic | Grok Build (previously Cursor) | whatever your opencode uses | your own machine |
 | Chat | yes | yes (read-only) | yes (no tools) | yes |
 | [Work mode](work-mode.html) | yes | yes | yes | experimental, only for models that report tool support |
 | Approval modes | Ask, Plan, Accept edits, Auto | Ask, Plan, Run everything | Ask, Plan, Run everything | Ask, Plan, Run everything |
@@ -25,7 +25,7 @@ tells you how to get a real brain; [opencode](https://opencode.ai) is the easies
 (`npm install -g opencode-ai`, then restart the app). On Windows, macOS and Linux (x64 and arm64) the page also offers to do it for you: a card asks first, says it will download
 opencode from npm's package registry (about 95 to 115 MB, a fixed version that is checked against a known checksum) into the app's own folder, and fetches nothing until
 you press **Install opencode**; it then switches her to it. That copy keeps its files apart from any other OpenCode on your computer. Installing one is enough: choose it in the **Brain** menu or restart, and the next
-conversation is a real one. On a first start the app uses whichever brain it finds, in the order Claude Code, opencode, Cursor, a running
+conversation is a real one. On a first start the app uses whichever brain it finds, in the order Claude Code, opencode, Grok Build (previously Cursor), a running
 Ollama; a brain you chose yourself that has gone missing is not swapped for another one.
 
 ## Which opencode the app uses
@@ -46,15 +46,15 @@ mode counts against your plan limits faster than chatting does. The bar in work 
 `claude --resume <session id>`, so you can continue the same conversation in a terminal; only one side should write
 at a time.
 
-## Cursor
+## Grok Build (previously Cursor)
 
-Pick **Cursor** and she is driven by `cursor-agent` (Composer, Grok, or any model your account lists). Sign in once
+Pick **Grok Build (previously Cursor)** and she is driven by `cursor-agent` (Composer, Grok, or any model your account lists). Sign in once
 with `cursor-agent login`, or set `CURSOR_API_KEY`. Start the companion from Terminal on this Mac, or from the desktop
-app: started from an SSH session, Cursor reports a locked login keychain even when Keychain Access shows it unlocked,
-and restarting from the page keeps that session. The conversation goes to Cursor; files stay on this machine.
+app: started from an SSH session, Grok Build (previously Cursor) reports a locked login keychain even when Keychain Access shows it unlocked,
+and restarting from the page keeps that session. The conversation goes to Grok Build (previously Cursor); files stay on this machine.
 Chat mode is read-only. Work mode asks with the same approval card as Claude, and the permissions menu adds **Run
 everything** (`cursor-agent --force`): tools run without a card, a deny rule still blocks, and the choice resets to
-Ask every time the server starts. If Cursor's own CLI is set to run without asking (`"approvalMode": "unrestricted"`
+Ask every time the server starts. If Grok Build's own CLI is set to run without asking (`"approvalMode": "unrestricted"`
 in `~/.cursor/cli-config.json`), this app starts in Run everything too and says so. Auto and Accept edits stay Claude
 Code modes.
 
@@ -72,7 +72,7 @@ version once and passes only the flags that release takes.
 
 Pick **Antigravity** and she is driven by Google's `agy acp`, your own local Antigravity install and sign-in (run `agy` once in a
 terminal to sign in; `ANTIGRAVITY_BIN` names the program if it is not on the PATH). The app starts it unmodified and speaks the same Agent Client
-Protocol as Cursor and opencode. The models are the ones your Antigravity lists; choose one in the menu, or `COMPANION_ANTIGRAVITY_MODEL`.
+Protocol as Grok Build (previously Cursor) and opencode. The models are the ones your Antigravity lists; choose one in the menu, or `COMPANION_ANTIGRAVITY_MODEL`.
 Chat mode has no tools. Work mode asks with the approval card, and the menu offers **Ask**, **Plan** and **Run everything** (tools run without a card; it resets to Ask at every start). Auto and Accept
 edits stay Claude Code modes. It is new, and `/doctor` tells you whether `agy` is found.
 
@@ -93,7 +93,7 @@ You can also start with it: `COMPANION_PROVIDER=ollama npm start` uses the first
 but it does not reliably write her `[emotion:...]` and `[avatar ...]` tags: her face then stays flat, and asking her to change her hair or her
 clothes does nothing, however it is worded.
 
-For Ollama and opencode there is a safety net for the clearest requests. When you ask for a look change the built-in script understands ("make your hair mint green"), or say "let's go swimming" for an activity she has, and her answer carries no tag, the app makes the change itself, says so, and tells her on her next message. It does nothing when her answer says no, when you only ask a question, or in work mode. Claude Code and Cursor write their tags and are not second-guessed.
+For Ollama and opencode there is a safety net for the clearest requests. When you ask for a look change the built-in script understands ("make your hair mint green"), or say "let's go swimming" for an activity she has, and her answer carries no tag, the app makes the change itself, says so, and tells her on her next message. It does nothing when her answer says no, when you only ask a question, or in work mode. Claude Code and Grok Build (previously Cursor) write their tags and are not second-guessed.
 
 **Work mode with a local model is experimental, and the quality is your responsibility.** If Ollama reports that the
 model supports tool calls (a recent Qwen or Llama, for example; `ollama show <model>` lists its capabilities), the **Work** button

@@ -189,7 +189,7 @@ export async function checkAll(p: Probe): Promise<DoctorLine[]> {
   }
   const found: string[] = [];
   if (claude) found.push("Claude Code");
-  if (cursor) found.push("Cursor");
+  if (cursor) found.push("Grok Build (previously Cursor)");
   if (opencode) found.push("opencode");
   if (antigravity) found.push("Antigravity");
   if (ollamaModels !== null) found.push("Ollama");
@@ -201,7 +201,7 @@ export async function checkAll(p: Probe): Promise<DoctorLine[]> {
     if (status?.loggedIn) add("ok", `Claude Code is signed in${status.method ? ` (${status.method})` : ""}`);
     else if (status) add("warn", "Claude Code is not signed in", p.app ? "Type /claude-login in the app." : "Run `claude auth login` in a terminal.");
   }
-  brain("Cursor", cursor, "Sign in once with `cursor-agent login`, or set CURSOR_API_KEY.");
+  brain("Grok Build (previously Cursor)", cursor, "Sign in once with `cursor-agent login`, or set CURSOR_API_KEY.");
   brain("Antigravity", antigravity, "Sign in once by running `agy` in a terminal.");
   if (p.env.OPENCODE_BIN) {
     add(opencode ? "ok" : "warn", `opencode: OPENCODE_BIN (${p.env.OPENCODE_BIN}) is used${opencode ? `, ${firstLine(opencode)}` : ", but it does not answer"}; it wins over the app's own copy`, "Unset OPENCODE_BIN to use the app's own copy (/install-opencode installs it).");
@@ -217,7 +217,7 @@ export async function checkAll(p: Probe): Promise<DoctorLine[]> {
   if (ollamaModels === null) add("warn", `Ollama: nothing answers at ${host}`, "Only needed for local models. Install it from https://ollama.com, run `ollama serve`, and `ollama pull llama3.2`.");
   else if (ollamaModels === 0) add("warn", `Ollama answers at ${host}, but has no models`, "Pull one, for example: ollama pull llama3.2");
   else add("ok", `Ollama at ${host} with ${ollamaModels} model${ollamaModels === 1 ? "" : "s"}`);
-  if (!found.length) add("fail", "No brain found: she needs Claude Code, Cursor, opencode, Antigravity or Ollama", "Install one of them (the Brains page of the documentation says how), then run this again.");
+  if (!found.length) add("fail", "No brain found: she needs Claude Code, Grok Build (previously Cursor), opencode, Antigravity or Ollama", "Install one of them (the Brains page of the documentation says how), then run this again.");
 
   // Port
   if (p.app) add("ok", `Running on port ${p.port}`);

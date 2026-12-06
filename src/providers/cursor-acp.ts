@@ -36,7 +36,7 @@ export interface AcpEffect {
 /**
  * Args for `cursor-agent`. Run Everything is `--force`, and only in work mode.
  * Auto-review is a CLI flag the ACP server does not read, so it is not passed:
- * Ask is the default, and a card still appears for anything Cursor holds back.
+ * Ask is the default, and a card still appears for anything Grok Build (previously Cursor) holds back.
  */
 export function cursorArgs(mode: Mode, permissionMode: PermissionMode): string[] {
   return mode === "work" && permissionMode === "everything" ? ["--force", "acp"] : ["acp"];
@@ -135,7 +135,7 @@ function permissionOptions(raw: unknown): { optionId: string; kind: string }[] {
   });
 }
 
-/** The option id Cursor listed, chosen by the card's decision. */
+/** The option id Grok Build (previously Cursor) listed, chosen by the card's decision. */
 export function permissionResult(decision: Decision, options: { optionId: string; kind: string }[]): { outcome: { outcome: "selected"; optionId: string } } {
   const want = decision === "deny" ? "reject" : decision === "allow-session" ? "always" : "once";
   const match =
@@ -246,9 +246,9 @@ export function parseModels(result: unknown): { models: CursorModel[]; currentMo
 }
 
 /**
- * The Cursor CLI's own approval setting: `approvalMode` in `~/.cursor/cli-config.json`. With "unrestricted" it runs commands and edits files without ever sending
+ * The Grok Build (previously Cursor) CLI's own approval setting: `approvalMode` in `~/.cursor/cli-config.json`. With "unrestricted" it runs commands and edits files without ever sending
  * `session/request_permission`, whatever the client asks for (measured with cursor-agent 2026.10.14: a work-mode edit in Ask mode produced no approval card), so the
- * app's Ask could not ask. Read only; the app never changes Cursor's settings. Null when there is no file or no such setting.
+ * app's Ask could not ask. Read only; the app never changes Grok Build's settings. Null when there is no file or no such setting.
  */
 export function cursorApprovalMode(configPath: string = join(homedir(), ".cursor", "cli-config.json")): string | null {
   try {
@@ -259,14 +259,14 @@ export function cursorApprovalMode(configPath: string = join(homedir(), ".cursor
   }
 }
 
-/** Said (and the message not sent) when work mode in Ask would be run by a Cursor that never asks. */
+/** Said (and the message not sent) when work mode in Ask would be run by a Grok Build (previously Cursor) that never asks. */
 export const CURSOR_UNRESTRICTED_TEXT =
-  'Your Cursor CLI is set to run everything without asking ("approvalMode": "unrestricted" in ~/.cursor/cli-config.json), so the approval cards here could never appear and Ask would not ask. Nothing was sent. ' +
-  "Change that setting in Cursor (or delete the line, which brings the default back) so that it asks again, or choose Everything in the permission menu if you do want it to run without asking, or use another brain for work mode.";
+  'Your Grok Build (previously Cursor) CLI is set to run everything without asking ("approvalMode": "unrestricted" in ~/.cursor/cli-config.json), so the approval cards here could never appear and Ask would not ask. Nothing was sent. ' +
+  "Change that setting in Grok Build (previously Cursor), or delete the line (which brings the default back) so that it asks again, or choose Everything in the permission menu if you do want it to run without asking, or use another brain for work mode.";
 
-/** Said when the app starts in Run everything because Cursor's own CLI never asks. The choice is still memory only. */
+/** Said when the app starts in Run everything because Grok Build's own CLI never asks. The choice is still memory only. */
 export const CURSOR_EVERYTHING_NOTICE =
-  'Run everything, because your Cursor CLI is set to run without asking ("approvalMode": "unrestricted" in ~/.cursor/cli-config.json). This resets to Ask the next time the server starts.';
+  'Run everything, because your Grok Build (previously Cursor) CLI is set to run without asking ("approvalMode": "unrestricted" in ~/.cursor/cli-config.json). This resets to Ask the next time the server starts.';
 
 /**
  * What the page shows when cursor-agent dies. It says why in its own output (stderr), which used to go only to the server log, so
@@ -280,9 +280,9 @@ export const CURSOR_EVERYTHING_NOTICE =
 export function cursorErrorText(message: string, env: NodeJS.ProcessEnv = {}): string {
   if (/keychain is locked/i.test(message)) {
     if (cursorLikelySsh(env)) {
-      return "Cursor cannot read its login from this server. The server was started from an SSH session, so macOS blocks keychain access and Cursor calls that a locked keychain. Keychain Access can show the login keychain unlocked at the same time. Restarting from the page keeps that session. Stop the companion and start it again from Terminal on this Mac (`anaico --restart`), or quit and reopen the desktop app. Your Cursor login is fine.";
+      return "Grok Build (previously Cursor) cannot read its login from this server. The server was started from an SSH session, so macOS blocks keychain access and Grok Build (previously Cursor) calls that a locked keychain. Keychain Access can show the login keychain unlocked at the same time. Restarting from the page keeps that session. Stop the companion and start it again from Terminal on this Mac (`anaico --restart`), or quit and reopen the desktop app. Your Grok Build (previously Cursor) login is fine.";
     }
-    return "Cursor cannot read its login because your macOS login keychain is locked. Run `security unlock-keychain` in a terminal and enter your Mac password (or unlock it in Keychain Access), then send your message again. Nothing is wrong with the app or with your Cursor login.";
+    return "Grok Build (previously Cursor) cannot read its login because your macOS login keychain is locked. Run `security unlock-keychain` in a terminal and enter your Mac password (or unlock it in Keychain Access), then send your message again. Nothing is wrong with the app or with your Grok Build (previously Cursor) login.";
   }
   return message;
 }

@@ -18,7 +18,7 @@ const credits = withMiku
   ? `Hatsune Miku &copy; Crypton Future Media, INC. www.piapro.net<br>Unofficial fan art under the Piapro Character License, non-commercial.<br>The Miku pictures were made with Grok Imagine.<br>Risa and the drawing engine: anime-character-creator (open source).`
   : `Risa and the drawing engine: anime-character-creator (open source).`;
 const endCard = `<h1>Anime AI Companion</h1>
-  <div class="sub">Free and open source.<br>Runs on your own computer.<br>Works with Claude Code, Cursor, opencode or Ollama.</div>
+  <div class="sub">Free and open source.<br>Runs on your own computer.<br>Works with Claude Code, Grok Build (previously Cursor), opencode or Ollama.</div>
   <div class="url">github.com/rhedak/anime_ai_companion</div>
   <div class="credits">${credits}</div>`;
 
