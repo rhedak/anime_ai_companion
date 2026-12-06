@@ -274,6 +274,14 @@ A command named `agent` is not necessarily that binary.
   that copy, then the plain name. The `install-brain` message and `/install-opencode` are refused from a phone (they fetch and run a program), and so is `/doctor` (it names folders and programs); `/install-opencode` asks the same card question whatever else is installed (`opencodeOffer(true)`), the program order is `OPENCODE_BIN`, then the app's own copy, then the PATH, and the opencode launch key includes the program so installing the copy restarts a running PATH one. Keep it opt-in, keep the
   checksum, and keep the pin out of reach of `latest` (see "Before a release" below). Tests fake the network and the unpacker; nothing is downloaded.
 
+**Antigravity** (`src/providers/antigravity.ts`, `antigravity-acp.ts`) is `agy acp`, the same Agent Client Protocol as Cursor and opencode,
+with the user's own install and sign-in (`ANTIGRAVITY_BIN`). Chat is ACP mode `ask`, plan is `plan`, anything else in work mode is `agent`; the menu is Ask, Plan and Run everything (opt-in, memory only, like opencode's; Auto and Accept edits stay Claude-only). Approvals are the shared `session/request_permission` card. Tests fake the ACP process (`test/antigravity-acp.test.ts`).
+
+**The built-in browser** (`app/browser-window.cjs`, `src/browser-service.ts`, `src/browser-mcp.ts`, `src/browser-guard.cjs`, `docs/browser-plan.md`) is `/browser on`: off at every start, work
+mode and the desktop app only, never from a phone. The window runs a separate partition and is driven through `webContents.debugger`; the brains get its tools from a loopback MCP server
+with a random token. `src/browser-guard.cjs` refuses loopback and private addresses on every navigation, redirect and subresource, and lives in `src/` because both the shell and the server
+need it (an installed app has no `app/` beside `src/`). No user-agent spoofing or solving of checks. Phase 0 (real sign-ins on the image sites) has not been tried.
+
 **Ollama** (`src/providers/ollama.ts`, tools in `ollama-tools.ts`) is chat, and work mode for models that take
 tool calls. Ollama only runs the model, so the tools and the call loop are ours: `read_file`, `grep`,
 `bash`, `write_file` (new files) and `edit_file` (replace exact text once, or all of it with `replace_all`), run in the project folder with paths checked against the folder (symlinks followed).

@@ -67,6 +67,15 @@ else, so your other MCP servers stay unloaded unless the whole setup above is on
 already and signed into the same Claude account. An API-key login keeps Chrome off even with the flag. Browser
 actions use the same approvals as her other tools. It is off at every start, and a phone cannot turn it on.
 
+### The built-in browser
+
+In the desktop app, `/browser on` lets her use a browser pane of the app's own, with a profile apart from your Chrome (sign in by hand
+in it; `/browser forget` clears every sign-in). She can open pages, read them, click and type. It is off at every start, only in work
+mode, and a phone cannot turn it on. The app refuses loopback and private addresses (so she cannot open this app's own page and answer her own
+cards), allows only `http` and `https`, grants no camera, location or notification permissions, and every action comes through the usual approval card.
+`/browser show` and `hide` dock or hide the pane. It works with Claude Code, Cursor, opencode and Antigravity; Ollama is not wired to it yet.
+Some sites refuse a browser like this (Google sign-in in particular), and some forbid automated use in their terms: that is between you and the site.
+
 ## Helpers running in the background
 
 Claude Code can start helpers (subagents) that keep working after her reply ends. While any are running, a line above the

@@ -4,10 +4,12 @@
 // permissions, and drives pages through webContents.debugger (no remote debugging port).
 "use strict";
 
-const { WebContentsView, dialog, ipcMain, session } = require("electron");
+const { app, WebContentsView, dialog, ipcMain, session } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
-const { checkUrl, checkUrlWithDns, sensitiveFieldReason } = require("./browser-guard.cjs");
+// The guard lives with the server's code (src/), because the server needs it too and an installed app has no app/ folder beside src/.
+const appRoot = app.isPackaged ? path.join(process.resourcesPath, "anaico-app") : path.join(__dirname, "..");
+const { checkUrl, checkUrlWithDns, sensitiveFieldReason } = require(path.join(appRoot, "src", "browser-guard.cjs"));
 
 const PARTITION = "persist:agent-browser";
 const BAR_HEIGHT = 44;

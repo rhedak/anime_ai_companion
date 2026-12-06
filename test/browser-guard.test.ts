@@ -9,7 +9,7 @@ const {
   checkUrl,
   checkUrlWithDns,
   sensitiveFieldReason,
-} = require("../app/browser-guard.cjs");
+} = require("../src/browser-guard.cjs");
 
 describe("browser-guard", () => {
   it("blocks loopback, private, link-local, CGNAT and reserved IPv4 addresses", () => {

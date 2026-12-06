@@ -7,7 +7,7 @@ import type { Decision, Mode, PermissionRequest } from "./providers/types.ts";
 import { startBrowserMcpServer, type BrowserMcpServer, type McpToolDef, type McpToolResult } from "./browser-mcp.ts";
 
 const require = createRequire(import.meta.url);
-const { checkUrlWithDns } = require("../app/browser-guard.cjs") as {
+const { checkUrlWithDns } = require("./browser-guard.cjs") as {
   checkUrlWithDns: (url: string) => Promise<{ ok: true; url: URL; hostname: string } | { ok: false; reason: string }>;
 };
 
