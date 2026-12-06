@@ -23,6 +23,7 @@
     height: 44px;
     padding: 6px 10px;
     border-bottom: 1px solid #30303d;
+    border-left: 1px solid #30303d;
   }
   button {
     background: #2a2a36;
@@ -83,6 +84,7 @@
     <span id="status" class="status"></span>
     <button id="stop" class="stop" title="Stop the companion's current turn">Stop</button>
     <button id="forget" title="Clear all cookies and sign-ins in this browser">Forget sign-ins</button>
+    <button id="close" title="Hide the built-in browser pane">&#10005;</button>
   </div>
   <script>
     const api = window.anaicoBrowserBar;
@@ -94,12 +96,14 @@
     const statusEl = document.getElementById("status");
     const stopBtn = document.getElementById("stop");
     const forgetBtn = document.getElementById("forget");
+    const closeBtn = document.getElementById("close");
 
     back.addEventListener("click", () => api.back());
     fwd.addEventListener("click", () => api.forward());
     reload.addEventListener("click", () => api.reload());
     stopBtn.addEventListener("click", () => api.stopAgent());
     forgetBtn.addEventListener("click", () => api.forget());
+    closeBtn.addEventListener("click", () => api.closePane());
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       const raw = urlInput.value.trim();

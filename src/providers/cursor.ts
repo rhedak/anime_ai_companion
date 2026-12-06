@@ -1,5 +1,6 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { spawnCli } from "../spawn-cli.ts";
+import { acpMcpServers, isBuiltInBrowserTool } from "../browser-service.ts";
 import { createInterface } from "node:readline";
 import type { ImageInput } from "../images.ts";
 import {
@@ -51,6 +52,7 @@ export class CursorProvider implements Provider {
   private recentStderr: string[] = [];
   private appliedCwd = "";
   private appliedForce = false;
+  private appliedBrowserUrl = "";
   /** Bumped on reset so a sync that was already running gives up. */
   private token = 0;
   private sessionIdValue: string | null;
@@ -236,7 +238,8 @@ export class CursorProvider implements Provider {
   private async boot(): Promise<void> {
     const cwd = this.cwd();
     const force = this.wantsForce();
-    if (this.proc && this.appliedCwd === cwd && this.appliedForce === force) return;
+    const browserUrl = this.config.browserMcp?.url ?? "";
+    if (this.proc && this.appliedCwd === cwd && this.appliedForce === force && this.appliedBrowserUrl === browserUrl) return;
     const token = this.token;
     this.kill();
     this.recentStderr = [];
@@ -244,6 +247,7 @@ export class CursorProvider implements Provider {
     this.proc = proc;
     this.appliedCwd = cwd;
     this.appliedForce = force;
+    this.appliedBrowserUrl = browserUrl;
     this.stale = true;
     createInterface({ input: proc.stdout }).on("line", (line) => {
       if (this.proc === proc) this.onLine(line);
@@ -289,9 +293,10 @@ export class CursorProvider implements Provider {
   private async openSession(): Promise<void> {
     const token = this.token;
     const cwd = this.cwd();
+    const mcpServers = acpMcpServers(this.config.browserMcp);
     if (this.sessionIdValue) {
       try {
-        this.rememberModels(await this.request("session/load", { sessionId: this.sessionIdValue, cwd, mcpServers: [] }));
+        this.rememberModels(await this.request("session/load", { sessionId: this.sessionIdValue, cwd, mcpServers }));
         this.stale = false;
         return;
       } catch (err) {
@@ -302,7 +307,7 @@ export class CursorProvider implements Provider {
       }
     }
     if (token !== this.token) return;
-    this.rememberModels(await this.request("session/new", { cwd, mcpServers: [] }));
+    this.rememberModels(await this.request("session/new", { cwd, mcpServers }));
     this.stale = false;
   }
 
@@ -406,6 +411,13 @@ export class CursorProvider implements Provider {
     if (effect.permission) {
       if (!this.listener) {
         this.reply(effect.permission.rpcId, effect.permission.kind === "plan" ? planResult("deny") : permissionResult("deny", effect.permission.options));
+      } else if (
+        this.config.mode === "work" &&
+        this.config.browserMcp &&
+        effect.permission.kind !== "plan" &&
+        isBuiltInBrowserTool(effect.permission.request.tool, effect.permission.request.summary)
+      ) {
+        this.reply(effect.permission.rpcId, permissionResult("allow", effect.permission.options));
       } else {
         this.pending.set(effect.permission.id, effect.permission);
         this.listener({ type: "permission", request: effect.permission.request });

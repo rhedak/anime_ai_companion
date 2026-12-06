@@ -10,5 +10,6 @@ contextBridge.exposeInMainWorld("anaicoBrowserBar", {
   navigate: (url) => ipcRenderer.send("browser-bar:navigate", String(url || "")),
   stopAgent: () => ipcRenderer.send("browser-bar:stop-agent"),
   forget: () => ipcRenderer.send("browser-bar:forget"),
+  closePane: () => ipcRenderer.send("browser-bar:close"),
   onState: (fn) => ipcRenderer.on("browser-bar:state", (_ev, state) => fn(state)),
 });

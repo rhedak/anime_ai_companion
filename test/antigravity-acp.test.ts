@@ -214,4 +214,84 @@ describe("AntigravityProvider", () => {
     assert.deepEqual(permissionReply, { outcome: { outcome: "selected", optionId: "reject-once" } });
     provider.close();
   });
+
+  it("passes the built-in browser HTTP MCP server in session/new when browserMcp is configured", async () => {
+    let seenMcpServers: any = null;
+    const provider = new AntigravityProvider({
+      config: baseConfig({
+        browserMcp: { name: "anaico-browser", url: "http://127.0.0.1:43210/mcp", token: "secret-tok" },
+      }),
+      chatCwd: "/tmp/chat",
+      persona: () => "You are Risa.",
+      spawnAgent: () =>
+        fakeAcpProcess((msg, write) => {
+          if (msg.method === "initialize") write({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } });
+          else if (msg.method === "session/new") {
+            seenMcpServers = msg.params?.mcpServers;
+            write({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "sess-mcp" } });
+          } else if (msg.method === "session/set_mode") {
+            write({ jsonrpc: "2.0", id: msg.id, result: {} });
+          }
+        }),
+    });
+
+    await provider.whenReady();
+    assert.deepEqual(seenMcpServers, [
+      {
+        type: "http",
+        name: "anaico-browser",
+        url: "http://127.0.0.1:43210/mcp",
+        headers: [{ name: "Authorization", value: "Bearer secret-tok" }],
+      },
+    ]);
+    provider.close();
+  });
+
+  it("auto-approves tool requests in work mode when permissionMode is everything", async () => {
+    let permissionReply: any = null;
+    let promptRpcId: number | null = null;
+
+    const provider = new AntigravityProvider({
+      config: baseConfig({ mode: "work", permissionMode: "everything" }),
+      chatCwd: "/tmp/chat",
+      persona: () => "You are Risa.",
+      spawnAgent: () =>
+        fakeAcpProcess((msg, write) => {
+          if (msg.method === "initialize") write({ jsonrpc: "2.0", id: msg.id, result: { protocolVersion: 1 } });
+          else if (msg.method === "session/new") write({ jsonrpc: "2.0", id: msg.id, result: { sessionId: "sess-all" } });
+          else if (msg.method === "session/set_mode") write({ jsonrpc: "2.0", id: msg.id, result: {} });
+          else if (msg.method === "session/prompt") {
+            promptRpcId = msg.id;
+            write({
+              jsonrpc: "2.0",
+              id: "perm-all-1",
+              method: "session/request_permission",
+              params: {
+                sessionId: "sess-all",
+                toolCall: { toolCallId: "tc-all", title: "read_file", kind: "read" },
+                options: [
+                  { optionId: "allow-once", kind: "allow_once", name: "Allow" },
+                  { optionId: "reject-once", kind: "reject_once", name: "Deny" },
+                ],
+              },
+            });
+          } else if (msg.id === "perm-all-1") {
+            permissionReply = msg.result;
+            write({ jsonrpc: "2.0", id: promptRpcId, result: { stopReason: "end_turn" } });
+          }
+        }),
+    });
+
+    const events: ProviderEvent[] = [];
+    await new Promise<void>((resolve) => {
+      provider.send("check files", (ev) => {
+        events.push(ev);
+        if (ev.type === "done" || ev.type === "error") resolve();
+      });
+    });
+
+    assert.equal(events.some((e) => e.type === "permission"), false);
+    assert.deepEqual(permissionReply, { outcome: { outcome: "selected", optionId: "allow-once" } });
+    provider.close();
+  });
 });

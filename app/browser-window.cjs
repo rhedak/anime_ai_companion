@@ -4,7 +4,7 @@
 // permissions, and drives pages through webContents.debugger (no remote debugging port).
 "use strict";
 
-const { BaseWindow, WebContentsView, dialog, ipcMain, session } = require("electron");
+const { WebContentsView, dialog, ipcMain, session } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const { checkUrl, checkUrlWithDns, sensitiveFieldReason } = require("./browser-guard.cjs");
@@ -13,21 +13,21 @@ const PARTITION = "persist:agent-browser";
 const BAR_HEIGHT = 44;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const KEY_DEFS = {
-  Enter: { key: "Enter", code: "Enter", keyCode: 13, text: "\r" },
-  Tab: { key: "Tab", code: "Tab", keyCode: 9 },
-  Escape: { key: "Escape", code: "Escape", keyCode: 27 },
-  Backspace: { key: "Backspace", code: "Backspace", keyCode: 8 },
-  Delete: { key: "Delete", code: "Delete", keyCode: 46 },
-  ArrowUp: { key: "ArrowUp", code: "ArrowUp", keyCode: 38 },
-  ArrowDown: { key: "ArrowDown", code: "ArrowDown", keyCode: 40 },
-  ArrowLeft: { key: "ArrowLeft", code: "ArrowLeft", keyCode: 37 },
-  ArrowRight: { key: "ArrowRight", code: "ArrowRight", keyCode: 39 },
-  PageUp: { key: "PageUp", code: "PageUp", keyCode: 33 },
-  PageDown: { key: "PageDown", code: "PageDown", keyCode: 34 },
-  Home: { key: "Home", code: "Home", keyCode: 36 },
-  End: { key: "End", code: "End", keyCode: 35 },
-  Space: { key: " ", code: "Space", keyCode: 32, text: " " },
+const KEY_CODES = {
+  Enter: { keyCode: "Enter", char: "\r" },
+  Tab: { keyCode: "Tab" },
+  Escape: { keyCode: "Escape" },
+  Backspace: { keyCode: "Backspace" },
+  Delete: { keyCode: "Delete" },
+  ArrowUp: { keyCode: "Up" },
+  ArrowDown: { keyCode: "Down" },
+  ArrowLeft: { keyCode: "Left" },
+  ArrowRight: { keyCode: "Right" },
+  PageUp: { keyCode: "PageUp" },
+  PageDown: { keyCode: "PageDown" },
+  Home: { keyCode: "Home" },
+  End: { keyCode: "End" },
+  Space: { keyCode: "Space", char: " " },
 };
 
 function sanitizeFilename(name) {
@@ -48,14 +48,15 @@ function uniquePath(dir, filename) {
 
 /**
  * Creates the built-in browser controller owned by the Electron main process.
+ * Docks into the right side of the main companion window as two WebContentsViews (toolbar + page).
  *
- * @param {{ downloadsDir: string, icon?: Electron.NativeImage, onStopAgent: () => void }} opts
+ * @param {{ downloadsDir: string, getHostWindow: () => Electron.BaseWindow | null, onStopAgent: () => void, onPaneChange: (open: boolean) => void }} opts
  */
 function createBuiltInBrowser(opts) {
   const downloadsDir = opts.downloadsDir;
-  let win = null;
   let barView = null;
   let pageView = null;
+  let paneOpen = false;
   let sessionConfigured = false;
   let statusText = "";
   let lastDownload = null;
@@ -86,21 +87,59 @@ function createBuiltInBrowser(opts) {
     sessionConfigured = true;
     const ses = session.fromPartition(PARTITION);
 
-    // Deny all site permissions (camera, microphone, geolocation, notifications, clipboard, etc.).
-    ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
-    ses.setPermissionCheckHandler(() => false);
+    // Deny all intrusive site permissions (camera, mic, geolocation, notifications, clipboard,
+    // hardware, screen capture), while allowing non-intrusive storage-access checks that
+    // cross-origin Google auth/upload endpoints rely on.
+    const ALLOWED_CHECKS = new Set(["storage-access", "top-level-storage-access", "persistent-storage"]);
+    ses.setPermissionRequestHandler((_wc, permission, callback) => callback(ALLOWED_CHECKS.has(permission)));
+    ses.setPermissionCheckHandler((_wc, permission) => ALLOWED_CHECKS.has(permission));
 
-    // Enforce network guard on every request (navigations, redirects, and subresources).
-    ses.webRequest.onBeforeRequest((details, callback) => {
-      if (details.url === "about:blank") return callback({});
-      const isMain = details.resourceType === "mainFrame";
-      const check = checkUrl(details.url, { allowSubresourceSchemes: !isMain });
-      if (!check.ok) {
-        if (isMain) setStatus(`Blocked: ${check.reason}`);
-        return callback({ cancel: true });
-      }
-      callback({});
-    });
+    // Enforce network guard on subresources without intercepting public HTTPS/WSS traffic
+    // (intercepting all https://*/* forces every asset, font, and Service Worker fetch through
+    // the Electron JS bridge and stalls heavy Google SPAs like gemini.google.com).
+    // All http:/ws: subresources and local https:/wss: hosts are still checked here, and all
+    // top-level http:/https: navigations/redirects are checked in openUrl/will-navigate/will-redirect.
+    const hostCache = new Map();
+    const hostFromUrl = (u) => {
+      const m = /^(?:https?|wss?):\/\/([^/?#]+)/i.exec(u);
+      return m ? m[1].toLowerCase() : null;
+    };
+    ses.webRequest.onBeforeRequest(
+      {
+        urls: [
+          "http://*/*",
+          "ws://*/*",
+          "https://localhost/*",
+          "https://*.localhost/*",
+          "https://*.local/*",
+          "https://*.internal/*",
+          "https://127.0.0.1/*",
+          "wss://localhost/*",
+          "wss://127.0.0.1/*",
+        ],
+      },
+      (details, callback) => {
+        try {
+          const isMain = details.resourceType === "mainFrame";
+          const authority = hostFromUrl(details.url);
+          if (authority && !isMain) {
+            const cached = hostCache.get(authority);
+            if (cached === true) return callback({});
+            if (cached === false) return callback({ cancel: true });
+          }
+          const normalized = details.url.replace(/^ws(s?):/i, "http$1:");
+          const check = checkUrl(normalized);
+          if (authority && hostCache.size < 500) hostCache.set(authority, check.ok);
+          if (!check.ok) {
+            if (isMain) setStatus(`Blocked: ${check.reason}`);
+            return callback({ cancel: true });
+          }
+          callback({});
+        } catch {
+          callback({ cancel: true });
+        }
+      },
+    );
 
     // Save downloads only inside the dedicated downloads directory.
     ses.on("will-download", (_event, item) => {
@@ -124,27 +163,9 @@ function createBuiltInBrowser(opts) {
     });
   }
 
-  function layoutViews() {
-    if (!win || win.isDestroyed() || !barView || !pageView) return;
-    const [w, h] = win.getContentSize();
-    barView.setBounds({ x: 0, y: 0, width: w, height: BAR_HEIGHT });
-    pageView.setBounds({ x: 0, y: BAR_HEIGHT, width: w, height: Math.max(0, h - BAR_HEIGHT) });
-  }
-
-  function ensureWindow() {
-    if (win && !win.isDestroyed()) return win;
+  function ensureViews() {
+    if (barView && pageView && !pageView.webContents.isDestroyed()) return;
     configureSession();
-
-    win = new BaseWindow({
-      width: 1120,
-      height: 820,
-      minWidth: 520,
-      minHeight: 420,
-      title: "Anime AI Companion — Browser",
-      icon: opts.icon,
-      backgroundColor: "#1b1b22",
-      show: false,
-    });
 
     barView = new WebContentsView({
       webPreferences: {
@@ -161,13 +182,9 @@ function createBuiltInBrowser(opts) {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        backgroundThrottling: false,
       },
     });
-
-    win.contentView.addChildView(barView);
-    win.contentView.addChildView(pageView);
-    layoutViews();
-    win.on("resize", layoutViews);
 
     const wc = pageView.webContents;
     wc.on("will-navigate", (event, url) => {
@@ -193,72 +210,88 @@ function createBuiltInBrowser(opts) {
     });
 
     wc.on("did-start-loading", () => setStatus("Loading…"));
+    wc.on("dom-ready", () => setStatus(""));
+    wc.on("did-finish-load", () => setStatus(""));
     wc.on("did-stop-loading", () => setStatus(""));
     wc.on("did-navigate", pushBarState);
     wc.on("did-navigate-in-page", pushBarState);
-    wc.on("page-title-updated", (_ev, title) => {
-      if (win && !win.isDestroyed()) {
-        win.setTitle(title ? `${title} — Anime AI Companion Browser` : "Anime AI Companion — Browser");
-      }
-    });
-
-    // Closing the browser window hides it so the profile stays ready until quit.
-    win.on("close", (event) => {
-      if (win && !win._forceClose) {
-        event.preventDefault();
-        win.hide();
-      }
-    });
-    win.on("closed", () => {
-      win = null;
-      barView = null;
-      pageView = null;
-    });
 
     barView.webContents.loadFile(path.join(__dirname, "browser-toolbar.html"));
     wc.loadURL("about:blank");
-    return win;
   }
 
-  function showWindow() {
-    const w = ensureWindow();
-    if (w.isMinimized()) w.restore();
-    w.show();
-    w.focus();
+  function showPane() {
+    ensureViews();
+    const changed = !paneOpen;
+    paneOpen = true;
+    opts.onPaneChange(true);
+    if (changed) pushBarState();
   }
 
-  function ensureDebugger() {
-    ensureWindow();
-    const dbg = pageView.webContents.debugger;
-    if (!dbg.isAttached()) dbg.attach("1.3");
-    return dbg;
+  function hidePane() {
+    if (!paneOpen) return;
+    paneOpen = false;
+    opts.onPaneChange(false);
   }
 
-  async function cdp(method, params) {
-    return ensureDebugger().sendCommand(method, params);
-  }
-
+  /** Runs a function in the page via mainFrame.executeJavaScript, with a one-shot CDP fallback if subframes keep the page in a loading state. */
   async function evaluate(fn, ...args) {
+    ensureViews();
     const expression = `(${fn})(...${JSON.stringify(args)})`;
-    const r = await cdp("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
-    if (r.exceptionDetails) {
-      throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] || "page script failed");
+    const wc = pageView.webContents;
+    let timer;
+    try {
+      return await Promise.race([
+        wc.mainFrame.executeJavaScript(expression, true),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("__eval_timeout__")), 3500);
+        }),
+      ]);
+    } catch (err) {
+      if (err?.message !== "__eval_timeout__") throw err;
+      const dbg = wc.debugger;
+      const alreadyAttached = dbg.isAttached();
+      if (!alreadyAttached) dbg.attach("1.3");
+      try {
+        const r = await dbg.sendCommand("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
+        if (r.exceptionDetails) {
+          throw new Error(r.exceptionDetails.exception?.description?.split("\n")[0] || "page script failed");
+        }
+        return r.result.value;
+      } finally {
+        if (!alreadyAttached && dbg.isAttached()) dbg.detach();
+      }
+    } finally {
+      clearTimeout(timer);
     }
-    return r.result.value;
   }
 
-  async function waitForLoad(timeoutMs = 25_000) {
+  /** Native mouse click without attaching webContents.debugger. */
+  function nativeClick(x, y) {
     const wc = pageView.webContents;
-    if (!wc.isLoading()) return;
+    const rx = Math.round(x);
+    const ry = Math.round(y);
+    wc.focus();
+    wc.sendInputEvent({ type: "mouseMove", x: rx, y: ry });
+    wc.sendInputEvent({ type: "mouseDown", x: rx, y: ry, button: "left", clickCount: 1 });
+    wc.sendInputEvent({ type: "mouseUp", x: rx, y: ry, button: "left", clickCount: 1 });
+  }
+
+  /** Waits only if a main-frame document load is in progress (never stalls on SPA background XHR/media). */
+  async function waitForMainFrame(timeoutMs = 4_000) {
+    const wc = pageView.webContents;
+    if (!wc.isLoadingMainFrame()) return;
     await new Promise((resolve) => {
       const done = () => {
         clearTimeout(timer);
-        wc.removeListener("did-stop-loading", done);
+        wc.removeListener("dom-ready", done);
+        wc.removeListener("did-finish-load", done);
         wc.removeListener("did-fail-load", done);
         resolve();
       };
       const timer = setTimeout(done, timeoutMs);
-      wc.once("did-stop-loading", done);
+      wc.once("dom-ready", done);
+      wc.once("did-finish-load", done);
       wc.once("did-fail-load", done);
     });
   }
@@ -266,21 +299,41 @@ function createBuiltInBrowser(opts) {
   async function openUrl(rawUrl) {
     const check = await checkUrlWithDns(rawUrl);
     if (!check.ok) throw new Error(`Refused to open URL: ${check.reason}`);
-    showWindow();
+    showPane();
     const wc = pageView.webContents;
-    try {
-      await wc.loadURL(check.url.href);
-    } catch (err) {
-      // ERR_ABORTED (-3) is common on client-side redirects; check if we landed on a valid URL.
+    // Start navigation and resolve on dom-ready or loadURL completion (whichever comes first,
+    // capped at 8s) so heavy SPAs like Gemini don't stall waiting for trailing iframes/beacons.
+    const loadPromise = wc.loadURL(check.url.href).catch((err) => {
       if (!String(err?.message || err).includes("ERR_ABORTED")) throw err;
-    }
-    await waitForLoad();
+    });
+    await new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        wc.removeListener("dom-ready", onReady);
+        if (err) reject(err);
+        else resolve();
+      };
+      const onReady = () => done();
+      const timer = setTimeout(() => done(), 8_000);
+      wc.once("dom-ready", onReady);
+      loadPromise.then(() => done(), (err) => done(err));
+    });
     const current = wc.getURL();
     if (current && current !== "about:blank") {
-      const landed = await checkUrlWithDns(current);
-      if (!landed.ok) {
-        await wc.loadURL("about:blank");
-        throw new Error(`Navigation landed on a blocked address: ${landed.reason}`);
+      // Only re-run DNS check if redirects landed us on a different hostname.
+      let landedHost = "";
+      try {
+        landedHost = new URL(current).hostname.toLowerCase();
+      } catch {}
+      if (landedHost !== check.hostname) {
+        const landed = await checkUrlWithDns(current);
+        if (!landed.ok) {
+          await wc.loadURL("about:blank");
+          throw new Error(`Navigation landed on a blocked address: ${landed.reason}`);
+        }
       }
     }
     pushBarState();
@@ -288,7 +341,7 @@ function createBuiltInBrowser(opts) {
   }
 
   async function readPage(maxChars = 12_000) {
-    ensureWindow();
+    ensureViews();
     const cap = Math.max(500, Math.min(40_000, Number(maxChars) || 12_000));
     return evaluate((limit) => {
       const sym = Symbol.for("anaico.browserRefs");
@@ -296,6 +349,9 @@ function createBuiltInBrowser(opts) {
       globalThis[sym] = refMap;
 
       const isVisible = (el) => {
+        if (typeof el.checkVisibility === "function") {
+          return el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+        }
         const r = el.getBoundingClientRect();
         if (r.width < 1 || r.height < 1) return false;
         const s = getComputedStyle(el);
@@ -331,7 +387,7 @@ function createBuiltInBrowser(opts) {
         const label = (
           el.getAttribute("aria-label") ||
           el.getAttribute("title") ||
-          (el.innerText || "").trim() ||
+          (el.textContent || "").trim() ||
           el.getAttribute("placeholder") ||
           el.getAttribute("name") ||
           ""
@@ -381,7 +437,7 @@ function createBuiltInBrowser(opts) {
   }
 
   async function clickTarget({ ref, x, y }) {
-    showWindow();
+    showPane();
     let pt;
     if (ref) {
       pt = await resolveRefPoint(ref);
@@ -390,18 +446,16 @@ function createBuiltInBrowser(opts) {
     } else {
       throw new Error("Provide either ref (from browser_read) or x and y coordinates.");
     }
-    await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: pt.x, y: pt.y });
-    await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: pt.x, y: pt.y, button: "left", clickCount: 1 });
-    await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: pt.x, y: pt.y, button: "left", clickCount: 1 });
-    await sleep(300);
-    await waitForLoad(10_000);
+    nativeClick(pt.x, pt.y);
+    await sleep(150);
+    await waitForMainFrame(4_000);
     pushBarState();
     const wc = pageView.webContents;
     return { url: wc.getURL(), title: wc.getTitle() };
   }
 
   async function typeText({ ref, text, submit }) {
-    showWindow();
+    showPane();
     if (typeof text !== "string") throw new Error("text must be a string");
     if (ref) {
       const pt = await resolveRefPoint(ref);
@@ -409,10 +463,8 @@ function createBuiltInBrowser(opts) {
       if (reason) {
         throw new Error(`Refused to type into ${reason}. Use browser_ask_user so the user can enter it themselves.`);
       }
-      await cdp("Input.dispatchMouseEvent", { type: "mouseMoved", x: pt.x, y: pt.y });
-      await cdp("Input.dispatchMouseEvent", { type: "mousePressed", x: pt.x, y: pt.y, button: "left", clickCount: 1 });
-      await cdp("Input.dispatchMouseEvent", { type: "mouseReleased", x: pt.x, y: pt.y, button: "left", clickCount: 1 });
-      await sleep(150);
+      nativeClick(pt.x, pt.y);
+      await sleep(100);
     } else {
       const active = await evaluate(() => {
         const el = document.activeElement;
@@ -431,39 +483,36 @@ function createBuiltInBrowser(opts) {
         throw new Error(`Refused to type into ${reason}. Use browser_ask_user so the user can enter it themselves.`);
       }
     }
-    await cdp("Input.insertText", { text });
-    await sleep(150);
+    const wc = pageView.webContents;
+    wc.focus();
+    await wc.insertText(text);
+    await sleep(100);
     if (submit) {
       await pressKey({ key: "Enter" });
-      await sleep(300);
-      await waitForLoad(10_000);
+      await sleep(150);
+      await waitForMainFrame(4_000);
     }
     pushBarState();
-    const wc = pageView.webContents;
     return { url: wc.getURL(), title: wc.getTitle() };
   }
 
   async function pressKey({ key }) {
-    showWindow();
-    const def = KEY_DEFS[key];
+    showPane();
+    const def = KEY_CODES[key];
     if (!def) {
-      throw new Error(`Unsupported key "${key}". Supported: ${Object.keys(KEY_DEFS).join(", ")}`);
+      throw new Error(`Unsupported key "${key}". Supported: ${Object.keys(KEY_CODES).join(", ")}`);
     }
-    const base = {
-      key: def.key,
-      code: def.code,
-      windowsVirtualKeyCode: def.keyCode,
-      nativeVirtualKeyCode: def.keyCode,
-    };
-    await cdp("Input.dispatchKeyEvent", { type: "keyDown", ...base, ...(def.text ? { text: def.text } : {}) });
-    await cdp("Input.dispatchKeyEvent", { type: "keyUp", ...base });
-    await sleep(150);
     const wc = pageView.webContents;
+    wc.focus();
+    wc.sendInputEvent({ type: "keyDown", keyCode: def.keyCode });
+    if (def.char) wc.sendInputEvent({ type: "char", keyCode: def.char });
+    wc.sendInputEvent({ type: "keyUp", keyCode: def.keyCode });
+    await sleep(100);
     return { url: wc.getURL(), title: wc.getTitle() };
   }
 
   async function scrollPage({ direction = "down", amount = 600 }) {
-    showWindow();
+    showPane();
     const px = Math.max(50, Math.min(5000, Number(amount) || 600));
     const pos = await evaluate(
       (dir, delta) => {
@@ -480,24 +529,74 @@ function createBuiltInBrowser(opts) {
   }
 
   async function takeScreenshot() {
-    showWindow();
-    const r = await cdp("Page.captureScreenshot", { format: "png" });
+    showPane();
     const wc = pageView.webContents;
-    return { data: r.data, mimeType: "image/png", url: wc.getURL(), title: wc.getTitle() };
+    const img = await wc.capturePage();
+    const size = img.getSize();
+    const scaled = size.width > 1280 ? img.resize({ width: 1280, quality: "good" }) : img;
+    const buf = scaled.toJPEG(75);
+    return { data: buf.toString("base64"), mimeType: "image/jpeg", url: wc.getURL(), title: wc.getTitle() };
   }
 
   async function uploadFile({ ref, filePath }) {
-    showWindow();
+    showPane();
     if (!filePath || !fs.existsSync(filePath)) throw new Error("File to upload does not exist.");
-    const expr = ref
-      ? `(globalThis[Symbol.for("anaico.browserRefs")]?.get(${JSON.stringify(ref)}) || null)`
-      : `document.querySelector('input[type="file"]')`;
-    const r = await cdp("Runtime.evaluate", { expression: expr });
-    const objectId = r.result?.objectId;
-    if (!objectId) throw new Error(ref ? `File input ${ref} not found.` : "No file input found on the page.");
-    await cdp("DOM.setFileInputFiles", { files: [filePath], objectId });
-    await sleep(400);
+    const dbg = pageView.webContents.debugger;
+    const alreadyAttached = dbg.isAttached();
+    if (!alreadyAttached) dbg.attach("1.3");
+    try {
+      const expr = ref
+        ? `(globalThis[Symbol.for("anaico.browserRefs")]?.get(${JSON.stringify(ref)}) || null)`
+        : `document.querySelector('input[type="file"]')`;
+      const r = await dbg.sendCommand("Runtime.evaluate", { expression: expr });
+      const objectId = r.result?.objectId;
+      if (!objectId) throw new Error(ref ? `File input ${ref} not found.` : "No file input found on the page.");
+      await dbg.sendCommand("DOM.setFileInputFiles", { files: [filePath], objectId });
+    } finally {
+      if (!alreadyAttached && dbg.isAttached()) dbg.detach();
+    }
+    await sleep(300);
     return { uploaded: path.basename(filePath) };
+  }
+
+  async function waitOnPage({ seconds = 10, forText, forNewImage } = {}) {
+    ensureViews();
+    const maxMs = Math.max(1000, Math.min(45_000, Math.round((Number(seconds) || 10) * 1000)));
+    const start = Date.now();
+    const wc = pageView.webContents;
+
+    if (forNewImage) {
+      const getImages = () =>
+        evaluate(() =>
+          [...document.images]
+            .filter((i) => i.complete && i.naturalWidth >= 200 && i.naturalHeight >= 200)
+            .map((i) => i.currentSrc || i.src),
+        );
+      const before = new Set(await getImages());
+      while (Date.now() - start < maxMs) {
+        await sleep(500);
+        const now = await getImages().catch(() => []);
+        if (now.some((src) => !before.has(src))) {
+          return { waitedMs: Date.now() - start, matched: "new-image", imageCount: now.length, url: wc.getURL(), title: wc.getTitle() };
+        }
+      }
+      return { waitedMs: Date.now() - start, matched: "timeout", url: wc.getURL(), title: wc.getTitle() };
+    }
+
+    if (typeof forText === "string" && forText.trim()) {
+      const needle = forText.trim().toLowerCase();
+      while (Date.now() - start < maxMs) {
+        const found = await evaluate((q) => (document.body?.innerText || "").toLowerCase().includes(q), needle).catch(() => false);
+        if (found) {
+          return { waitedMs: Date.now() - start, matched: "text", url: wc.getURL(), title: wc.getTitle() };
+        }
+        await sleep(500);
+      }
+      return { waitedMs: Date.now() - start, matched: "timeout", url: wc.getURL(), title: wc.getTitle() };
+    }
+
+    await sleep(Math.min(maxMs, 30_000));
+    return { waitedMs: Date.now() - start, matched: "delay", url: wc.getURL(), title: wc.getTitle() };
   }
 
   async function waitForDownload({ waitMs = 15_000 }) {
@@ -559,7 +658,8 @@ function createBuiltInBrowser(opts) {
     opts.onStopAgent();
   });
   ipcMain.on("browser-bar:forget", async () => {
-    const { response } = await dialog.showMessageBox(win, {
+    const host = opts.getHostWindow();
+    const msgOpts = {
       type: "question",
       title: "Forget all sign-ins?",
       message: "Clear all cookies and site data in the built-in browser?",
@@ -567,8 +667,12 @@ function createBuiltInBrowser(opts) {
       buttons: ["Forget all sign-ins", "Cancel"],
       defaultId: 1,
       cancelId: 1,
-    });
+    };
+    const { response } = host && !host.isDestroyed() ? await dialog.showMessageBox(host, msgOpts) : await dialog.showMessageBox(msgOpts);
     if (response === 0) await forgetAllSignIns();
+  });
+  ipcMain.on("browser-bar:close", () => {
+    hidePane();
   });
 
   async function handleRpc(method, params = {}) {
@@ -591,17 +695,19 @@ function createBuiltInBrowser(opts) {
         return uploadFile(params);
       case "download":
         return waitForDownload(params);
+      case "wait":
+        return waitOnPage(params);
       case "show":
-        showWindow();
+        showPane();
         return { ok: true };
       case "hide":
-        if (win && !win.isDestroyed()) win.hide();
+        hidePane();
         return { ok: true };
       case "forget":
         return forgetAllSignIns();
       case "status": {
         const wc = pageView && !pageView.webContents.isDestroyed() ? pageView.webContents : null;
-        return { open: Boolean(win && !win.isDestroyed() && win.isVisible()), url: wc ? wc.getURL() : "", title: wc ? wc.getTitle() : "" };
+        return { open: paneOpen, url: wc ? wc.getURL() : "", title: wc ? wc.getTitle() : "" };
       }
       default:
         throw new Error(`Unknown browser method: ${method}`);
@@ -609,13 +715,22 @@ function createBuiltInBrowser(opts) {
   }
 
   function destroy() {
-    if (win && !win.isDestroyed()) {
-      win._forceClose = true;
-      win.close();
-    }
+    paneOpen = false;
+    if (barView && !barView.webContents.isDestroyed()) barView.webContents.close();
+    if (pageView && !pageView.webContents.isDestroyed()) pageView.webContents.close();
+    barView = null;
+    pageView = null;
   }
 
-  return { handleRpc, showWindow, forgetAllSignIns, destroy };
+  return {
+    handleRpc,
+    showWindow: showPane,
+    hidePane,
+    isOpen: () => paneOpen,
+    getViews: () => ({ barView, pageView, barHeight: BAR_HEIGHT }),
+    forgetAllSignIns,
+    destroy,
+  };
 }
 
 module.exports = { createBuiltInBrowser };

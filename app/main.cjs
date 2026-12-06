@@ -1,7 +1,7 @@
 // The desktop shell. It does not contain the app: it starts the app's own server (src/server.ts, run by Electron's bundled Node) and shows the
 // page it serves in a window (Windows and macOS). The server stays what it is everywhere else: listening on
 // 127.0.0.1 only, with the user's files in a folder of their own (ANAICO_DATA, ANAICO_WORKSPACE), never inside the program.
-const { app, BrowserWindow, Menu, Tray, dialog, nativeImage, shell } = require("electron");
+const { app, BaseWindow, WebContentsView, Menu, Tray, dialog, nativeImage, screen, shell } = require("electron");
 const { spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const http = require("node:http");
@@ -23,8 +23,10 @@ let server = null; // the child we started (null when we are showing a server th
 let origin = "";
 let quitting = false;
 let win = null;
+let appView = null;
 let tray = null; // kept in a variable so it is not garbage collected, which would remove the icon
 let builtInBrowser = null;
+let dockedBrowser = false;
 const iconPath = path.join(__dirname, "build", "icon.png");
 const isMac = process.platform === "darwin";
 // X11 drops a window icon of 255 px or more (_NET_WM_ICON stays empty, issue 25), so Linux gets the 512 px file at 128 px.
@@ -32,6 +34,8 @@ const windowIcon = () => {
   const image = nativeImage.createFromPath(iconPath);
   return process.platform === "linux" ? image.resize({ width: 128, height: 128, quality: "best" }) : image;
 };
+// Disable QUIC/HTTP3: in Electron, QUIC combined with webRequest interception can stall for 30-60s on Google sites before falling back to HTTP/2.
+app.commandLine.appendSwitch("disable-quic");
 // One window class for every window (the main one and the dialogs), the one the AppImage's launcher entry names as StartupWMClass (app/package.json).
 if (process.platform === "linux") {
   app.commandLine.appendSwitch("class", "anime-ai-companion");
@@ -265,9 +269,9 @@ async function askAboutPackUpdates() {
 async function offerUpdateChecks() {
   const settings = readUpdateSettings();
   // Ask once the window has its page, so the question opens over a finished window (and modal to it) instead of beside an empty one.
-  if (win && !win.isDestroyed() && win.webContents.isLoading()) {
+  if (win && !win.isDestroyed() && appView && !appView.webContents.isDestroyed() && appView.webContents.isLoading()) {
     await new Promise((resolve) => {
-      win.webContents.once("did-finish-load", resolve);
+      appView.webContents.once("did-finish-load", resolve);
       setTimeout(resolve, 8000);
     });
   }
@@ -326,8 +330,45 @@ function createTray() {
   tray.on("click", showWindow);
 }
 
+function layoutMainWindow() {
+  if (!win || win.isDestroyed() || !appView) return;
+  const [w, h] = win.getContentSize();
+  if (dockedBrowser && builtInBrowser) {
+    const { barView, pageView, barHeight } = builtInBrowser.getViews();
+    const chatWidth = Math.max(380, Math.min(500, Math.round(w * 0.36)));
+    const browserWidth = Math.max(0, w - chatWidth);
+    appView.setBounds({ x: 0, y: 0, width: chatWidth, height: h });
+    if (barView) barView.setBounds({ x: chatWidth, y: 0, width: browserWidth, height: barHeight });
+    if (pageView) pageView.setBounds({ x: chatWidth, y: barHeight, width: browserWidth, height: Math.max(0, h - barHeight) });
+  } else {
+    appView.setBounds({ x: 0, y: 0, width: w, height: h });
+  }
+}
+
+function setBrowserDocked(open) {
+  if (open) showWindow();
+  if (!win || win.isDestroyed() || !builtInBrowser) return;
+  const { barView, pageView } = builtInBrowser.getViews();
+  dockedBrowser = open;
+  if (open) {
+    if (barView && !win.contentView.children.includes(barView)) win.contentView.addChildView(barView);
+    if (pageView && !win.contentView.children.includes(pageView)) win.contentView.addChildView(pageView);
+    const [curW, curH] = win.getSize();
+    if (curW < 1280) {
+      const display = screen.getDisplayMatching(win.getBounds());
+      const targetW = Math.min(1380, display.workArea.width - 40);
+      if (targetW > curW) win.setSize(targetW, curH, true);
+    }
+  } else {
+    if (barView && win.contentView.children.includes(barView)) win.contentView.removeChildView(barView);
+    if (pageView && win.contentView.children.includes(pageView)) win.contentView.removeChildView(pageView);
+  }
+  layoutMainWindow();
+  if (server && server.connected) server.send({ type: "browser-pane", open });
+}
+
 function createWindow() {
-  win = new BrowserWindow({
+  win = new BaseWindow({
     width: 1180,
     height: 860,
     minWidth: 480,
@@ -335,8 +376,13 @@ function createWindow() {
     title: "Anime AI Companion",
     icon: windowIcon(),
     backgroundColor: "#1b1b22",
+  });
+  appView = new WebContentsView({
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true },
   });
+  win.contentView.addChildView(appView);
+  layoutMainWindow();
+  win.on("resize", layoutMainWindow);
   // The constructor option alone left _NET_WM_ICON empty on Linux (issue 18); setting it on the live window sets the property.
   if (process.platform === "linux") win.setIcon(windowIcon());
   const ours = (url) => {
@@ -347,16 +393,19 @@ function createWindow() {
     }
   };
   // Only her own page loads in the window; any other address opens in the user's browser.
-  win.webContents.setWindowOpenHandler(({ url }) => {
+  appView.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/i.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
-  win.webContents.on("will-navigate", (event, url) => {
+  appView.webContents.on("will-navigate", (event, url) => {
     if (ours(url)) return;
     event.preventDefault();
     if (/^https?:/i.test(url)) shell.openExternal(url);
   });
-  win.webContents.session.setPermissionRequestHandler((wc, permission, callback) => {
+  appView.webContents.on("page-title-updated", (_ev, title) => {
+    if (win && !win.isDestroyed() && title) win.setTitle(title);
+  });
+  appView.webContents.session.setPermissionRequestHandler((wc, permission, callback) => {
     callback(["clipboard-sanitized-write", "fullscreen"].includes(permission) && ours(wc.getURL()));
   });
   win.on("close", (event) => {
@@ -366,8 +415,10 @@ function createWindow() {
   });
   win.on("closed", () => {
     win = null;
+    appView = null;
+    dockedBrowser = false;
   });
-  win.loadURL(origin + "/");
+  appView.webContents.loadURL(origin + "/");
 }
 
 function buildMenu() {
@@ -378,6 +429,7 @@ function buildMenu() {
       submenu: [
         { label: "Open in Browser", click: () => shell.openExternal(origin + "/") },
         { label: "Show Built-in Browser", click: () => builtInBrowser?.showWindow() },
+        { label: "Hide Built-in Browser", click: () => builtInBrowser?.hidePane() },
         {
           label: "Forget Built-in Browser Sign-ins…",
           click: async () => {
@@ -431,10 +483,11 @@ function buildMenu() {
 async function main() {
   builtInBrowser = createBuiltInBrowser({
     downloadsDir: path.join(app.getPath("userData"), "data", "browser-downloads"),
-    icon: windowIcon(),
+    getHostWindow: () => win,
     onStopAgent: () => {
       if (server && server.connected) server.send({ type: "browser-stop" });
     },
+    onPaneChange: (open) => setBrowserDocked(open),
   });
   buildMenu();
   if (isMac && !app.isPackaged) app.dock.setIcon(nativeImage.createFromPath(iconPath));

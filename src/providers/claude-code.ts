@@ -7,6 +7,7 @@ import { parseStreamLine, permissionResponse, summarizeTool, type BackgroundTask
 import type { ImageInput } from "../images.ts";
 import type { Decision, PermissionMode, Provider, ProviderEvent, SessionConfig, Usage } from "./types.ts";
 import { describeAuthError } from "../claude-login.ts";
+import { isBuiltInBrowserTool } from "../browser-service.ts";
 
 export interface ClaudeCodeOptions {
   config: SessionConfig;
@@ -320,6 +321,11 @@ export class ClaudeCodeProvider implements Provider {
         break;
       }
       case "permission":
+        if (this.config.mode === "work" && this.config.browserMcpConfig && isBuiltInBrowserTool(item.tool)) {
+          // Built-in browser tools are gated per-site and per-upload inside browser-service.ts.
+          this.proc?.stdin.write(permissionResponse(item.requestId, "allow", item.input, item.suggestions) + "\n");
+          break;
+        }
         this.pending.set(item.requestId, { input: item.input, suggestions: item.suggestions });
         this.listener?.({
           type: "permission",

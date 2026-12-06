@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { createBrowserService, type BrowserTransport } from "../src/browser-service.ts";
+import { createBrowserService, isBuiltInBrowserTool, type BrowserTransport } from "../src/browser-service.ts";
 
 describe("browser-service", () => {
   it("reports unavailable and refuses enabling when there is no desktop transport", async () => {
@@ -139,5 +139,14 @@ describe("browser-service", () => {
       await svc.close();
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("matches only anaico-browser MCP tool names and never third-party MCP tools", () => {
+    assert.equal(isBuiltInBrowserTool("mcp_anaico-browser_browser_open"), true);
+    assert.equal(isBuiltInBrowserTool("mcp__anaico-browser__browser_click"), true);
+    assert.equal(isBuiltInBrowserTool("tool", "anaico-browser/browser_upload"), true);
+    assert.equal(isBuiltInBrowserTool("mcp_chrome-devtools_click"), false);
+    assert.equal(isBuiltInBrowserTool("bash", "rm -rf /"), false);
+    assert.equal(isBuiltInBrowserTool("browser_open"), false);
   });
 });

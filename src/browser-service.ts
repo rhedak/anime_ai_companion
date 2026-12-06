@@ -2,7 +2,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
-import type { Mode } from "./providers/types.ts";
+import sharp from "sharp";
+import type { Decision, Mode, PermissionRequest } from "./providers/types.ts";
 import { startBrowserMcpServer, type BrowserMcpServer, type McpToolDef, type McpToolResult } from "./browser-mcp.ts";
 
 const require = createRequire(import.meta.url);
@@ -13,6 +14,29 @@ const { checkUrlWithDns } = require("../app/browser-guard.cjs") as {
 export interface BrowserTransport {
   call(method: string, params?: Record<string, unknown>): Promise<any>;
   dispose?(): void;
+}
+
+/** Formats the built-in browser's loopback HTTP MCP server for ACP `session/new` / `session/load` `mcpServers`. */
+export function acpMcpServers(endpoint?: { name: string; url: string; token: string } | null): Array<Record<string, unknown>> {
+  if (!endpoint) return [];
+  return [
+    {
+      type: "http",
+      name: endpoint.name,
+      url: endpoint.url,
+      headers: [{ name: "Authorization", value: `Bearer ${endpoint.token}` }],
+    },
+  ];
+}
+
+/**
+ * True when a provider permission request is specifically for one of this app's own
+ * `anaico-browser` MCP tools (so the provider can pass it through to `browser-service.ts`,
+ * which enforces per-site and upload approval cards). Never matches third-party MCP tools.
+ */
+export function isBuiltInBrowserTool(tool: string, summary = ""): boolean {
+  const hay = `${tool} ${summary}`;
+  return /(?:^|[\s/:._-])anaico-browser[\s/:._-]+browser_(?:open|read|click|type|key|scroll|screenshot|upload|download|ask_user|wait)\b/i.test(hay);
 }
 
 export const BROWSER_TOOLS: readonly McpToolDef[] = [
@@ -80,8 +104,20 @@ export const BROWSER_TOOLS: readonly McpToolDef[] = [
   },
   {
     name: "browser_screenshot",
-    description: "Take a PNG screenshot of the current browser viewport.",
+    description: "Take a JPEG screenshot of the current browser viewport.",
     inputSchema: { type: "object", properties: {} },
+  },
+  {
+    name: "browser_wait",
+    description: "Wait on the current page (useful while an image is generating): waits until a new large image appears, specific text appears, or a short delay elapses.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        seconds: { type: "number", description: "Maximum seconds to wait (1 to 45, default 10)." },
+        forText: { type: "string", description: "Optional substring to wait for in the page's visible text." },
+        forNewImage: { type: "boolean", description: "If true, waits until a new large image (>= 200x200) finishes loading on the page." },
+      },
+    },
   },
   {
     name: "browser_upload",
@@ -118,7 +154,7 @@ export const BROWSER_TOOLS: readonly McpToolDef[] = [
  * Connects to the Electron shell's built-in browser over Node's parent-child IPC channel.
  * Returns null when the server was not started by the desktop shell.
  */
-export function createProcessIpcTransport(onStop: () => void): BrowserTransport | null {
+export function createProcessIpcTransport(onStop: () => void, onPaneChange?: (open: boolean) => void): BrowserTransport | null {
   if (process.env.ANAICO_BUILT_IN_BROWSER !== "1" || typeof process.send !== "function") {
     return null;
   }
@@ -128,6 +164,10 @@ export function createProcessIpcTransport(onStop: () => void): BrowserTransport 
     if (!msg || typeof msg !== "object") return;
     if (msg.type === "browser-stop") {
       onStop();
+      return;
+    }
+    if (msg.type === "browser-pane") {
+      onPaneChange?.(Boolean(msg.open));
       return;
     }
     if (msg.type === "browser-rpc-result" && typeof msg.id === "string") {
@@ -217,16 +257,79 @@ export interface BrowserServiceDeps {
   mode: () => Mode;
   workDir: () => string;
   onStop: () => void;
+  onPaneChange?: (open: boolean) => void;
+  /** Shows a permission card on the computer and waits for Allow once / Allow for this session / Deny. */
+  askPermission?: (req: PermissionRequest) => Promise<Decision>;
   broadcastNotice: (text: string) => void;
   transport?: BrowserTransport | null;
 }
 
+function originOf(rawUrl: unknown): string | null {
+  if (typeof rawUrl !== "string" || !rawUrl || rawUrl === "about:blank") return null;
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol === "http:" || u.protocol === "https:") return u.origin;
+  } catch {}
+  return null;
+}
+
 export function createBrowserService(deps: BrowserServiceDeps) {
+  let paneOpen = false;
+  const handlePane = (open: boolean) => {
+    paneOpen = open;
+    deps.onPaneChange?.(open);
+  };
   const transport: BrowserTransport | null =
-    deps.transport !== undefined ? deps.transport : createProcessIpcTransport(deps.onStop);
+    deps.transport !== undefined ? deps.transport : createProcessIpcTransport(deps.onStop, handlePane);
   let enabled = false;
   let mcp: BrowserMcpServer | null = null;
   let configPath: string | null = null;
+  /** Origins allowed for browsing and interaction in this session (memory only). */
+  const allowedSites = new Set<string>();
+  /** Origins whitelisted for file uploads in this session (memory only). */
+  const allowedUploadSites = new Set<string>();
+  let currentOrigin: string | null = null;
+
+  function clearGrants(): void {
+    allowedSites.clear();
+    allowedUploadSites.clear();
+  }
+
+  async function ensureSiteAllowed(origin: string, urlForCard?: string): Promise<boolean> {
+    if (allowedSites.has(origin)) return true;
+    if (!deps.askPermission) return true;
+    const decision = await deps.askPermission({
+      id: `browser-${crypto.randomUUID()}`,
+      tool: "Built-in Browser",
+      summary: `Use ${origin}`,
+      input: urlForCard && urlForCard !== origin ? { site: origin, url: urlForCard } : { site: origin },
+      description: "Allow once for this step, or Allow for this session to let her browse and interact with this site without asking again.",
+    });
+    if (decision === "deny") return false;
+    if (decision === "allow-session") allowedSites.add(origin);
+    return true;
+  }
+
+  async function ensureUploadAllowed(site: string, safeFile: string): Promise<boolean> {
+    if (allowedUploadSites.has(site)) return true;
+    if (!deps.askPermission) return true;
+    const filename = path.basename(safeFile);
+    const decision = await deps.askPermission({
+      id: `browser-${crypto.randomUUID()}`,
+      tool: "Browser Upload",
+      summary: `Upload ${filename} to ${site}`,
+      input: { file: filename, path: safeFile, site },
+      description: "Allow once for this file, or Allow for this session to whitelist uploads to this site.",
+    });
+    if (decision === "deny") return false;
+    if (decision === "allow-session") allowedUploadSites.add(site);
+    return true;
+  }
+
+  function rememberUrl(res: any): void {
+    const o = originOf(res?.url);
+    if (o) currentOrigin = o;
+  }
 
   function removeConfigFile(): void {
     if (!configPath) return;
@@ -251,31 +354,59 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           if (!check.ok) {
             return { content: [{ type: "text", text: `Blocked URL: ${check.reason}` }], isError: true };
           }
+          const ok = await ensureSiteAllowed(check.url.origin, check.url.href);
+          if (!ok) {
+            return { content: [{ type: "text", text: `User denied access to ${check.url.origin}.` }], isError: true };
+          }
           const res = await transport.call("open", { url: check.url.href });
+          rememberUrl(res);
           return { content: [{ type: "text", text: `Opened ${res.url} (${res.title || "untitled"})` }] };
         }
         case "browser_read": {
+          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
+            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          }
           const res = await transport.call("read", { maxChars: args.maxChars });
+          rememberUrl(res);
           return { content: [{ type: "text", text: formatReadResult(res) }] };
         }
         case "browser_click": {
+          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
+            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          }
           const res = await transport.call("click", { ref: args.ref, x: args.x, y: args.y });
+          rememberUrl(res);
           return { content: [{ type: "text", text: `Clicked. Current page: ${res.url} (${res.title || "untitled"})` }] };
         }
         case "browser_type": {
+          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
+            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          }
           const res = await transport.call("type", { ref: args.ref, text: args.text, submit: Boolean(args.submit) });
+          rememberUrl(res);
           return { content: [{ type: "text", text: `Typed. Current page: ${res.url} (${res.title || "untitled"})` }] };
         }
         case "browser_key": {
+          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
+            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          }
           const res = await transport.call("key", { key: args.key });
+          rememberUrl(res);
           return { content: [{ type: "text", text: `Pressed ${String(args.key)}. Current page: ${res.url}` }] };
         }
         case "browser_scroll": {
+          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
+            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          }
           const res = await transport.call("scroll", { direction: args.direction, amount: args.amount });
           return { content: [{ type: "text", text: `Scrolled to y=${res.scrollY} (max ${res.maxScrollY})` }] };
         }
         case "browser_screenshot": {
+          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
+            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          }
           const res = await transport.call("screenshot", {});
+          rememberUrl(res);
           return {
             content: [
               { type: "image", data: String(res.data || ""), mimeType: String(res.mimeType || "image/png") },
@@ -285,12 +416,54 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         }
         case "browser_upload": {
           const safeFile = resolveUploadPath(String(args.path || ""), deps.workDir());
-          const res = await transport.call("upload", { ref: args.ref, filePath: safeFile });
+          const site = currentOrigin || "(current page)";
+          if (!(await ensureUploadAllowed(site, safeFile))) {
+            return { content: [{ type: "text", text: `User denied uploading ${path.basename(safeFile)} to ${site}.` }], isError: true };
+          }
+          // Many web image tools (including Gemini) silently drop lossless/alpha WebP uploads.
+          // Convert .webp to a clean .png copy in data/browser-uploads/ before attaching.
+          let fileToAttach = safeFile;
+          if (/\.webp$/i.test(safeFile)) {
+            const uploadTmpDir = path.join(deps.dataDir, "browser-uploads");
+            fs.mkdirSync(uploadTmpDir, { recursive: true });
+            const stem = path.basename(safeFile, path.extname(safeFile)).replace(/[^\w.-]+/g, "_") || "image";
+            const pngPath = path.join(uploadTmpDir, `${stem}.png`);
+            try {
+              await sharp(safeFile).png().toFile(pngPath);
+              fileToAttach = pngPath;
+            } catch {
+              // If the file isn't a decodable image (e.g. unit test dummy bytes), fall back to the original file.
+            }
+          }
+          const res = await transport.call("upload", { ref: args.ref, filePath: fileToAttach });
           return { content: [{ type: "text", text: `Attached ${res.uploaded}` }] };
         }
         case "browser_download": {
+          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
+            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          }
           const res = await transport.call("download", { waitMs: args.waitMs });
           return { content: [{ type: "text", text: `Downloaded ${res.filename} (${res.bytes} bytes) to ${res.path}` }] };
+        }
+        case "browser_wait": {
+          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
+            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          }
+          const res = await transport.call("wait", {
+            seconds: args.seconds,
+            forText: args.forText,
+            forNewImage: Boolean(args.forNewImage),
+          });
+          rememberUrl(res);
+          const secs = (Number(res.waitedMs || 0) / 1000).toFixed(1);
+          return {
+            content: [
+              {
+                type: "text",
+                text: `Waited ${secs} s (${res.matched}). Current page: ${res.url || "(blank)"} (${res.title || "untitled"})`,
+              },
+            ],
+          };
         }
         case "browser_ask_user": {
           const reason = String(args.reason || "Please take over in the built-in browser window.").slice(0, 300);
@@ -316,6 +489,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   async function setEnabled(on: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
     if (!on) {
       enabled = false;
+      clearGrants();
       removeConfigFile();
       if (mcp) {
         const prev = mcp;
@@ -352,6 +526,11 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     await transport.call("show", {});
   }
 
+  async function hide(): Promise<void> {
+    if (!transport) throw new Error("The built-in browser is only available in the desktop app.");
+    await transport.call("hide", {});
+  }
+
   async function forget(): Promise<void> {
     if (!transport) throw new Error("The built-in browser is only available in the desktop app.");
     await transport.call("forget", {});
@@ -369,12 +548,20 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     get enabled(): boolean {
       return enabled;
     },
+    get paneOpen(): boolean {
+      return paneOpen;
+    },
     get mcpConfigPath(): string | null {
       return enabled && deps.mode() === "work" ? configPath : null;
     },
+    get mcpEndpoint(): { name: string; url: string; token: string } | null {
+      return enabled && deps.mode() === "work" && mcp ? { name: "anaico-browser", url: mcp.url, token: mcp.token } : null;
+    },
     setEnabled,
+    clearGrants,
     callTool,
     show,
+    hide,
     forget,
     close,
   };

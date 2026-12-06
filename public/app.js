@@ -793,7 +793,7 @@ function renderBrain() {
   $("effort").value = state.effort ?? "default";
   for (const option of $("permission-mode").options) {
     const claudeOnly = option.value === "acceptEdits" || option.value === "auto";
-    option.hidden = claudeOnly ? state.provider !== "claude" : option.value === "everything" ? !(cursor || opencode || ollama) : false;
+    option.hidden = claudeOnly ? state.provider !== "claude" : option.value === "everything" ? !(cursor || opencode || antigravity || ollama) : false;
   }
   if (ollama) {
     const models = state.ollamaModels ?? [];
@@ -924,7 +924,8 @@ function renderMode() {
   $("use-skills").checked = Boolean(state.claudeSkills);
   $("chromerow").hidden = state.mode !== "work" || state.provider !== "claude";
   $("use-chrome").checked = Boolean(state.claudeChrome);
-  $("browserrow").hidden = state.mode !== "work" || state.provider !== "claude" || !state.builtInBrowserAvailable;
+  const browserBrains = state.provider === "claude" || state.provider === "antigravity" || state.provider === "cursor" || state.provider === "opencode";
+  $("browserrow").hidden = state.mode !== "work" || !browserBrains || !state.builtInBrowserAvailable;
   $("use-browser").checked = Boolean(state.builtInBrowser);
   // A phone can see these and turn them off, but only the computer turns them on (the server refuses it from a phone).
   for (const id of ["use-setup", "use-skills", "use-chrome", "use-browser"]) {
@@ -964,7 +965,7 @@ function renderMode() {
   copy.title = acp ? `${cursor ? "Cursor" : antigravity ? "Antigravity" : "opencode"} session id` : "Continue this conversation in a terminal (only one side should write at a time)";
   copy.onclick = () => navigator.clipboard?.writeText(resume).then(() => (copy.textContent = "copied"));
   const pre = !acp && state.allowedTools.length ? `, without asking: ${state.allowedTools.join(", ")}` : "";
-  const runEverything = acp && state.permissionMode === "everything" ? (state.provider === "opencode" ? " · Run everything: tools run without asking" : " · Run everything: tools run unless a deny rule blocks them") : "";
+  const runEverything = acp && state.permissionMode === "everything" ? (state.provider === "cursor" ? " · Run everything: tools run unless a deny rule blocks them" : " · Run everything: tools run without asking") : "";
   info.append(`${state.model}${pre}${runEverything}${acp ? " · session: " : " · terminal: "}`);
   const code = document.createElement("code");
   code.textContent = resume;
@@ -1017,7 +1018,12 @@ function addPermission(req) {
       more.append(button("Allow, and accept all edits", "ghost", "allow", "acceptEdits"));
     }
     if (state.provider === "claude" && state.permissionMode !== "auto") more.append(button("Allow, and switch to Auto", "ghost", "allow", "auto"));
-    if ((state.provider === "cursor" || state.provider === "opencode" || state.provider === "ollama") && state.permissionMode !== "everything") {
+    if (
+      (state.provider === "cursor" || state.provider === "opencode" || state.provider === "antigravity" || state.provider === "ollama") &&
+      state.permissionMode !== "everything" &&
+      req.tool !== "Built-in Browser" &&
+      req.tool !== "Browser Upload"
+    ) {
       more.append(button("Allow, and run everything", "ghost", "allow", "everything"));
     }
     if (more.children.length) actions.append(more);
@@ -1445,6 +1451,10 @@ function handle(msg) {
       renderMode();
       renderAttachAvailability();
       syncNarrationMode();
+      if (!onPhone && typeof msg.builtInBrowserOpen === "boolean") setStageViewForBrowser(msg.builtInBrowserOpen);
+      break;
+    case "browser-pane":
+      if (!onPhone) setStageViewForBrowser(Boolean(msg.open));
       break;
     case "looks":
       $("undo-look").disabled = !msg.canUndo;
@@ -2793,10 +2803,13 @@ connect();
 // --- her beside the chat, or behind it --------------------------------------------------
 // The button in the chat header (or dragging the divider past its limit). Behind, the chat covers the whole page
 // and she shows through it (style.css).
+let setStageViewForBrowser = (_open) => {};
 (() => {
   const main = document.querySelector("main");
   const button = $("view");
   let view = "split";
+  /** Saved view before the built-in browser pane auto-switched her behind the chat; null when not auto-switched. */
+  let viewBeforeBrowser = null;
   try { if (localStorage.getItem("stageView") === "behind") view = "behind"; } catch {}
   const apply = () => {
     main.dataset.view = view;
@@ -2808,8 +2821,22 @@ connect();
   };
   const show = (next) => {
     view = next;
+    viewBeforeBrowser = null;
     try { localStorage.setItem("stageView", view); } catch {}
     apply();
+  };
+  setStageViewForBrowser = (open) => {
+    if (open) {
+      if (viewBeforeBrowser === null) viewBeforeBrowser = view;
+      if (view !== "behind") {
+        view = "behind";
+        apply();
+      }
+    } else if (viewBeforeBrowser !== null) {
+      view = viewBeforeBrowser;
+      viewBeforeBrowser = null;
+      apply();
+    }
   };
   button.addEventListener("click", () => show(view === "behind" ? "split" : "behind"));
   $("divider").addEventListener("past-limit", () => show("behind"));

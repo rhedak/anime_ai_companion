@@ -2,6 +2,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import { brainProgram } from "../programs.ts";
 import { spawnCli } from "../spawn-cli.ts";
+import { acpMcpServers, isBuiltInBrowserTool } from "../browser-service.ts";
 import type { ImageInput } from "../images.ts";
 import {
   antigravityArgs,
@@ -192,7 +193,7 @@ export class AntigravityProvider implements Provider {
   }
 
   private launchKey(): string {
-    return `${brainProgram("antigravity") ?? "agy"}\n${this.cwd()}`;
+    return `${brainProgram("antigravity") ?? "agy"}\n${this.cwd()}\n${this.config.browserMcp?.url ?? ""}`;
   }
 
   private enqueue<T>(job: () => Promise<T>): Promise<T> {
@@ -278,9 +279,10 @@ export class AntigravityProvider implements Provider {
   private async openSession(): Promise<void> {
     const token = this.token;
     const cwd = this.cwd();
+    const mcpServers = acpMcpServers(this.config.browserMcp);
     if (this.sessionIdValue) {
       try {
-        this.rememberModels(await this.request("session/load", { sessionId: this.sessionIdValue, cwd, mcpServers: [] }));
+        this.rememberModels(await this.request("session/load", { sessionId: this.sessionIdValue, cwd, mcpServers }));
         this.stale = false;
         return;
       } catch (err) {
@@ -291,7 +293,7 @@ export class AntigravityProvider implements Provider {
       }
     }
     if (token !== this.token) return;
-    this.rememberModels(await this.request("session/new", { cwd, mcpServers: [] }));
+    this.rememberModels(await this.request("session/new", { cwd, mcpServers }));
     this.stale = false;
   }
 
@@ -379,6 +381,13 @@ export class AntigravityProvider implements Provider {
       // Chat mode has no tools: deny every permission request without showing a card.
       if (!this.listener || this.config.mode === "chat") {
         this.reply(effect.permission.rpcId, permissionResult("deny", effect.permission.options));
+      } else if (
+        this.config.permissionMode === "everything" ||
+        (this.config.browserMcp && isBuiltInBrowserTool(effect.permission.request.tool, effect.permission.request.summary))
+      ) {
+        // In Run everything mode (memory-only, work mode only), or for built-in browser tools
+        // (which enforce per-site and upload cards in browser-service.ts), pass through.
+        this.reply(effect.permission.rpcId, permissionResult("allow", effect.permission.options));
       } else {
         this.pending.set(effect.permission.id, effect.permission);
         this.listener({ type: "permission", request: effect.permission.request });
