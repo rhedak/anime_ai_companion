@@ -141,7 +141,7 @@ App side:
 - **Node, in CI:** `test/` covers the server side (pairing, the device record, the TLS listener's rules, revoke), the demo staging, and the link format the app parses (`anaico://pair?…`).
 - **Android, in CI:** `./gradlew testDebugUnitTest assembleDebug` for the link parser, the private-range check and the navigation lock. No emulator in CI at first.
 - **Manual on the A54:** a script per phase, the checklist above, done before each release that changes the app. Results go in the release notes ("Tested", as now).
-- No test may start a real Claude, Cursor or opencode, and none may need an Ollama model: the on-device entry is tested against the fake Ollama server the existing tests use.
+- No test may start a real Claude, Grok Build (previously Cursor) or opencode, and none may need an Ollama model: the on-device entry is tested against the fake Ollama server the existing tests use.
 
 ## 8. Security requirements (the app's own)
 

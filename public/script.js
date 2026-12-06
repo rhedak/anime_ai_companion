@@ -137,7 +137,7 @@ const DOCS = "https://rhedak.github.io/anime_ai_companion/";
  * reply, as plain text) ends on words.
  */
 const NEEDS_MODEL =
-  "To really talk I need a proper language model behind me. The real app connects me to Claude Code, Cursor or opencode, or to a free model " +
+  "To really talk I need a proper language model behind me. The real app connects me to Claude Code, Grok Build (previously Cursor) or opencode, or to a free model " +
   `that runs on your own computer through [Ollama](https://ollama.com) ([how to set that up](${DOCS}brains.html#ollama)): that is the way to chat properly. ` +
   'If you just want to try, the "Chat with a small model…" button below runs a tiny one right here in your browser.';
 
@@ -148,7 +148,7 @@ const NEEDS_MODEL =
 const NEEDS_BRAIN =
   "To really talk I need a brain. The easiest is [opencode](https://opencode.ai): it is free and needs no account. If you see the **Install opencode** card, press it (it asks first, and puts opencode in this app's own folder); " +
   "otherwise install it yourself with `npm install -g opencode-ai` and restart this app. " +
-  `Claude Code, Cursor and Ollama work too: [how to set up each one](${DOCS}brains.html).`;
+  `Claude Code, Grok Build (previously Cursor) and Ollama work too: [how to set up each one](${DOCS}brains.html).`;
 
 /** Her first message when no brain is installed: what this is, and what to do about it. */
 export const basicGreeting = (name = "Risa") =>
@@ -220,10 +220,10 @@ const VOICES = {
         ? "[emotion:angry] If you want to talk to me properly, link a proper brain first. If you even have one, baka!"
         : "[emotion:angry] If you want to talk to me properly, download the full version and link a proper brain. If you even have one, baka!",
     needsModel:
-      `The [full version](${DOCS}download.html) works with Claude Code, Cursor or opencode, or with a free model on your own computer through [Ollama](https://ollama.com) ` +
+      `The [full version](${DOCS}download.html) works with Claude Code, Grok Build (previously Cursor) or opencode, or with a free model on your own computer through [Ollama](https://ollama.com) ` +
       `([how to set that up](${DOCS}brains.html#ollama)). If you can't wait, the "Chat with a small model…" button below runs a tiny one here in your browser, but don't blame me when it's silly.`,
     needsBrain:
-      "Start with [opencode](https://opencode.ai): it is free and needs no account. Press the **Install opencode** card if there is one, or run `npm install -g opencode-ai` and restart this app. Claude Code, Cursor and Ollama work too " +
+      "Start with [opencode](https://opencode.ai): it is free and needs no account. Press the **Install opencode** card if there is one, or run `npm install -g opencode-ai` and restart this app. Claude Code, Grok Build (previously Cursor) and Ollama work too " +
       `([how to set up each one](${DOCS}brains.html)). Even you can manage that. Probably.`,
     work: "[emotion:angry] Work mode needs a proper brain: with only a script I can't read or change your files, baka.",
     moods: {

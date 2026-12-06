@@ -74,7 +74,7 @@ Only one: **FLUX.2 klein 4B**, the model the reference server `python/pack_studi
 
 ## If you want an AI agent to do the setup
 
-Copy this to your agent (Claude Code, Cursor or any other that can run commands on your computer) and let it ask you what it needs:
+Copy this to your agent (Claude Code, Grok Build (previously Cursor) or any other that can run commands on your computer) and let it ask you what it needs:
 
 > I want to run an image model on this computer for the pack studio of the anime companion app. Read https://rhedak.github.io/anime_ai_companion/local-model.html and set it up: make or find a Python environment for me, install what the page lists for my hardware, download the FLUX.2 klein 4B weights as step 1 says (about 8 GB: tell me before you start the download), and start `python/pack_studio/server.py` from my copy of the app. Check `http://127.0.0.1:7861/health` and tell me the result. Do not change anything outside the environment and the Hugging Face cache, do not expose the server beyond 127.0.0.1, and tell me the exact command to start it again later.
 

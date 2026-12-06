@@ -72,7 +72,7 @@ test("the AI disclosure is in the README, on the About page, and at the foot of 
   assert.match(readme, /documentation was written by Claude Code/i);
   const about = read("site/pages/about.md");
   assert.match(about, /## How this was made/);
-  for (const agent of ["Claude Code", "Cursor", "opencode", "Big Pickle", "Grok"]) assert.ok(about.includes(agent), `the About page does not name ${agent}`);
+  for (const agent of ["Claude Code", "Grok Build (previously Cursor)", "opencode", "Big Pickle", "Grok"]) assert.ok(about.includes(agent), `the About page does not name ${agent}`);
   assert.match(about, /documentation[^.]*written by Claude Code/i);
   execFileSync(process.execPath, [join(root, "site/build.mjs")], { stdio: "pipe" });
   const dist = join(root, "site/dist");

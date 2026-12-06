@@ -50,7 +50,7 @@ test("prompt carries the persona and pictures, since ACP has no system prompt", 
   assert.deepEqual(blocks[1], { type: "image", data: "aaa", mimeType: "image/png" });
 });
 
-test("a shell permission becomes a card, and the answer maps onto Cursor's option ids", () => {
+test("a shell permission becomes a card, and the answer maps onto Grok Build's option ids", () => {
   const effect = interpretAcp({
     id: 7,
     method: "session/request_permission",
@@ -294,7 +294,7 @@ test("a permission request reaches the card and the allow answer lets the turn f
   }
 });
 
-test("the Cursor CLI's own approval setting is read (and only read): 'unrestricted' is the one that never asks", async () => {
+test("the Grok Build (previously Cursor) CLI's own approval setting is read (and only read): 'unrestricted' is the one that never asks", async () => {
   const { mkdtemp, writeFile, rm } = await import("node:fs/promises");
   const { tmpdir } = await import("node:os");
   const { join } = await import("node:path");

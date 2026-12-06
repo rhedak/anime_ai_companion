@@ -42,7 +42,7 @@ export interface OpenCodeOptions {
 interface PendingPermission extends AcpPermission {}
 
 /**
- * One opencode agent over ACP (`opencode acp`), the same protocol the Cursor brain speaks.
+ * One opencode agent over ACP (`opencode acp`), the same protocol the Grok Build (previously Cursor) brain speaks.
  * Approvals pause on `session/request_permission` until the card answers. opencode's own
  * permission defaults are permissive, so the process is started with an isolated config that
  * forces Ask (see opencodeConfig); the project's own config, plugins and MCP servers stay

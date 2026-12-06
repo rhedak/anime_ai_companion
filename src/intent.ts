@@ -7,7 +7,7 @@ import { findAvatarTags } from "./avatar-tags.ts";
  * reader understands, or one of the activities she has, said as an invitation or an order. Nothing here talks to a model.
  */
 
-/** The brains whose models are small enough to skip tags: Ollama's and opencode's free ones. Claude Code and Cursor write them. */
+/** The brains whose models are small enough to skip tags: Ollama's and opencode's free ones. Claude Code and Grok Build (previously Cursor) write them. */
 export const TAG_SKIPPING_BRAINS = ["ollama", "opencode"];
 
 /** Her reply says no, or that she cannot: the app does not overrule it. */

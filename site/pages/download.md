@@ -39,7 +39,7 @@ The release also has a `SHA256SUMS` file; `sha256sum -c SHA256SUMS --ignore-miss
 
 ## What you need besides the app
 
-One brain, the same ones the [Brains](brains.html) page describes: Claude Code (`claude`, signed in), opencode, Cursor (`cursor-agent`) or
+One brain, the same ones the [Brains](brains.html) page describes: Claude Code (`claude`, signed in), opencode, Grok Build (`cursor-agent`, previously Cursor) or
 Ollama. The app looks for them the way your terminal does, so a brain you can start from a terminal is found. It picks one it finds on the first
 start; after that the choice is yours, in the page.
 

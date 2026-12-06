@@ -18,7 +18,7 @@ const credits =
   "Draconia Malfoid: an unofficial, non-commercial fan character loosely inspired by Draco Malfoy; not affiliated with Warner Bros. or Wizarding World.<br>" +
   "Her pictures were made with AI (Grok Imagine). Franzi and the drawing engine: anime-character-creator (open source).";
 const endCard = `<h1>Anime AI Companion</h1>
-  <div class="sub">Free and open source.<br>Runs on your own computer.<br>Works with Claude Code, Cursor, opencode or Ollama.</div>
+  <div class="sub">Free and open source.<br>Runs on your own computer.<br>Works with Claude Code, Grok Build (previously Cursor), opencode or Ollama.</div>
   <div class="url">github.com/rhedak/anime_ai_companion</div>
   <div class="credits">${credits}</div>`;
 
