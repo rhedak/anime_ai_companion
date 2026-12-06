@@ -1,5 +1,5 @@
 ---
-description: The four brains she can run on (Claude Code, Grok Build (previously Cursor), opencode, Ollama), what each can do, and how to switch.
+description: The brains she can run on (Claude Code, Grok Build (previously Cursor), opencode, Antigravity, Ollama), what each can do, and how to switch.
 ---
 
 # Brains
@@ -67,6 +67,14 @@ mode asks with the approval card. The menu offers **Ask**, **Plan** and **Run ev
 run without a card and resets to Ask at every start. Every start is isolated: your project's own `opencode.json`,
 plugins and MCP servers stay unloaded. Both the 1.x and 2.x command-line releases work: the app reads the installed
 version once and passes only the flags that release takes.
+
+## Antigravity
+
+Pick **Antigravity** and she is driven by Google's `agy acp`, your own local Antigravity install and sign-in (run `agy` once in a
+terminal to sign in; `ANTIGRAVITY_BIN` names the program if it is not on the PATH). The app starts it unmodified and speaks the same Agent Client
+Protocol as Grok Build (previously Cursor) and opencode. The models are the ones your Antigravity lists; choose one in the menu, or `COMPANION_ANTIGRAVITY_MODEL`.
+Chat mode has no tools. Work mode asks with the approval card, and the menu offers **Ask**, **Plan** and **Run everything** (tools run without a card; it resets to Ask at every start). Auto and Accept
+edits stay Claude Code modes. It is new, and `/doctor` tells you whether `agy` is found.
 
 ## Ollama
 

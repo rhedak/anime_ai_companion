@@ -7,6 +7,7 @@ import { parseStreamLine, permissionResponse, summarizeTool, type BackgroundTask
 import type { ImageInput } from "../images.ts";
 import type { Decision, PermissionMode, Provider, ProviderEvent, SessionConfig, Usage } from "./types.ts";
 import { describeAuthError } from "../claude-login.ts";
+import { isBuiltInBrowserTool } from "../browser-service.ts";
 
 export interface ClaudeCodeOptions {
   config: SessionConfig;
@@ -215,7 +216,7 @@ export class ClaudeCodeProvider implements Provider {
   }
 
   private args(): string[] {
-    const { mode, model, allowedTools, permissionMode, effort, claudeSetup, claudeSkills, claudeChrome } = this.config;
+    const { mode, model, allowedTools, permissionMode, effort, claudeSetup, claudeSkills, claudeChrome, browserMcpConfig } = this.config;
     const args = [
       "-p",
       "--input-format", "stream-json",
@@ -255,6 +256,8 @@ export class ClaudeCodeProvider implements Provider {
       if (permissionMode !== "manual") args.push("--permission-mode", permissionMode);
       // Her own opt-in, separate from /setup: the extension and its tools, not the user's other MCP servers.
       if (claudeChrome) args.push("--chrome");
+      // Built-in browser MCP server (loopback, token-protected). --strict-mcp-config stays on unless /setup is on.
+      if (browserMcpConfig) args.push("--mcp-config", browserMcpConfig);
     }
     return args;
   }
@@ -318,6 +321,11 @@ export class ClaudeCodeProvider implements Provider {
         break;
       }
       case "permission":
+        if (this.config.mode === "work" && this.config.browserMcpConfig && isBuiltInBrowserTool(item.tool)) {
+          // Built-in browser tools are gated per-site and per-upload inside browser-service.ts.
+          this.proc?.stdin.write(permissionResponse(item.requestId, "allow", item.input, item.suggestions) + "\n");
+          break;
+        }
         this.pending.set(item.requestId, { input: item.input, suggestions: item.suggestions });
         this.listener?.({
           type: "permission",

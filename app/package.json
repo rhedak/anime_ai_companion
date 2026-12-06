@@ -1,6 +1,6 @@
 {
   "name": "anaico-desktop",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "productName": "Anime AI Companion",
   "private": true,
   "description": "Desktop shell for Anime AI Companion: starts the app's own server and shows its page in a window.",
@@ -21,7 +21,15 @@
     "appId": "io.github.rhedak.anaico",
     "productName": "Anime AI Companion",
     "directories": { "output": "dist" },
-    "files": ["main.cjs", "update-check.cjs", "package.json", "build/icon.png"],
+    "files": [
+      "main.cjs",
+      "update-check.cjs",
+      "browser-window.cjs",
+      "browser-toolbar-preload.cjs",
+      "browser-toolbar.html",
+      "package.json",
+      "build/icon.png"
+    ],
     "afterPack": "scripts/after-pack.cjs",
     "extraResources": [
       { "from": "stage/anaico-app", "to": "anaico-app" },

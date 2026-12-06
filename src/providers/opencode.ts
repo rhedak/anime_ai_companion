@@ -2,6 +2,7 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { managedOpencode, managedOpencodeEnv } from "../install-opencode.ts";
 import { brainProgram } from "../programs.ts";
 import { spawnCli } from "../spawn-cli.ts";
+import { acpMcpServers, isBuiltInBrowserTool } from "../browser-service.ts";
 import { createInterface } from "node:readline";
 import type { ImageInput } from "../images.ts";
 import {
@@ -216,7 +217,7 @@ export class OpenCodeProvider implements Provider {
   /** Everything about the launch that must match, or the process is restarted (config, mode, folder). */
   private launchKey(): string {
     // The program is part of it: installing the app's own copy while another opencode is running restarts her on the installed one.
-    return `${brainProgram("opencode") ?? "opencode"}\n${this.cwd()}\n${opencodeConfig(this.config.mode, this.config.permissionMode, this.config.allowedTools)}`;
+    return `${brainProgram("opencode") ?? "opencode"}\n${this.cwd()}\n${opencodeConfig(this.config.mode, this.config.permissionMode, this.config.allowedTools)}\n${this.config.browserMcp?.url ?? ""}`;
   }
 
   /**
@@ -336,9 +337,10 @@ export class OpenCodeProvider implements Provider {
   private async openSession(): Promise<void> {
     const token = this.token;
     const cwd = this.cwd();
+    const mcpServers = acpMcpServers(this.config.browserMcp);
     if (this.sessionIdValue) {
       try {
-        this.rememberModels(await this.request("session/load", { sessionId: this.sessionIdValue, cwd, mcpServers: [] }));
+        this.rememberModels(await this.request("session/load", { sessionId: this.sessionIdValue, cwd, mcpServers }));
         this.stale = false;
         return;
       } catch (err) {
@@ -349,7 +351,7 @@ export class OpenCodeProvider implements Provider {
       }
     }
     if (token !== this.token) return;
-    this.rememberModels(await this.request("session/new", { cwd, mcpServers: [] }));
+    this.rememberModels(await this.request("session/new", { cwd, mcpServers }));
     this.stale = false;
   }
 
@@ -436,6 +438,8 @@ export class OpenCodeProvider implements Provider {
       // makes its free models refuse the request), and every question is refused here, without a card.
       if (!this.listener || this.config.mode === "chat") {
         this.reply(effect.permission.rpcId, permissionResult("deny", effect.permission.options));
+      } else if (this.config.browserMcp && isBuiltInBrowserTool(effect.permission.request.tool, effect.permission.request.summary)) {
+        this.reply(effect.permission.rpcId, permissionResult("allow", effect.permission.options));
       } else {
         this.pending.set(effect.permission.id, effect.permission);
         this.listener({ type: "permission", request: effect.permission.request });

@@ -5,7 +5,7 @@ import { isEffort, type Effort } from "./claude-settings.ts";
 import { isPackName } from "./frame-pack.ts";
 import { BROWSER_BACKENDS, checkBackendUrl, PAID_SERVICES } from "./studio/backend.ts";
 
-export type ProviderName = "claude" | "ollama" | "cursor" | "opencode";
+export type ProviderName = "claude" | "ollama" | "cursor" | "opencode" | "antigravity";
 
 /** What happens to a note she proposes in chat: she asks first, she saves it (with an undo), or notes are off. */
 export type MemorySaving = "ask" | "auto" | "off";
@@ -20,6 +20,8 @@ export interface Settings {
   cursorModel: string | null;
   /** Model id from opencode's catalog, `provider/model`. Null means the free `opencode/big-pickle` (src/providers/opencode-acp.ts), not opencode's own default. */
   opencodeModel: string | null;
+  /** Model id from Antigravity's catalog (`agy acp`). Null uses Antigravity's own default. */
+  antigravityModel: string | null;
   /** Folder she works in, in work mode. null until the user picks one. */
   projectDir: string | null;
   chatModel: string;
@@ -54,6 +56,7 @@ const defaults = (): Settings => ({
   ollamaModel: null,
   cursorModel: null,
   opencodeModel: null,
+  antigravityModel: null,
   projectDir: null,
   chatModel: "haiku",
   workModel: "sonnet",
@@ -103,12 +106,14 @@ export async function loadSettings(path: string): Promise<Settings> {
     process.env.COMPANION_PROVIDER === "ollama" ||
     process.env.COMPANION_PROVIDER === "claude" ||
     process.env.COMPANION_PROVIDER === "cursor" ||
-    process.env.COMPANION_PROVIDER === "opencode"
+    process.env.COMPANION_PROVIDER === "opencode" ||
+    process.env.COMPANION_PROVIDER === "antigravity"
   ) {
     settings.provider = process.env.COMPANION_PROVIDER;
   }
   if (process.env.OLLAMA_MODEL) settings.ollamaModel = process.env.OLLAMA_MODEL;
   if (process.env.COMPANION_OPENCODE_MODEL) settings.opencodeModel = process.env.COMPANION_OPENCODE_MODEL;
+  if (process.env.COMPANION_ANTIGRAVITY_MODEL) settings.antigravityModel = process.env.COMPANION_ANTIGRAVITY_MODEL;
   if (process.env.COMPANION_WORK_MODEL) settings.workModel = process.env.COMPANION_WORK_MODEL;
   return settings;
 }
@@ -125,9 +130,9 @@ export async function saveSettings(path: string, settings: Settings): Promise<vo
   } catch {
     // first save
   }
-  const { provider, ollamaModel, cursorModel, opencodeModel, projectDir, effort, name, nameSet, framePack, studioBackend, studioBudgetUsd, studioLocalBackend, studioPython, studioServer, memorySaving } = settings;
+  const { provider, ollamaModel, cursorModel, opencodeModel, antigravityModel, projectDir, effort, name, nameSet, framePack, studioBackend, studioBudgetUsd, studioLocalBackend, studioPython, studioServer, memorySaving } = settings;
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify({ ...existing, provider, ollamaModel, cursorModel, opencodeModel, projectDir, effort, name, nameSet, framePack, studioBackend, studioBudgetUsd, studioLocalBackend, studioPython, studioServer, memorySaving }, null, 2));
+  await writeFile(path, JSON.stringify({ ...existing, provider, ollamaModel, cursorModel, opencodeModel, antigravityModel, projectDir, effort, name, nameSet, framePack, studioBackend, studioBudgetUsd, studioLocalBackend, studioPython, studioServer, memorySaving }, null, 2));
 }
 
 /**
