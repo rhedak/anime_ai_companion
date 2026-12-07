@@ -149,4 +149,70 @@ describe("browser-service", () => {
     assert.equal(isBuiltInBrowserTool("bash", "rm -rf /"), false);
     assert.equal(isBuiltInBrowserTool("browser_open"), false);
   });
+
+  it("asks once per session for built-in browser access and clears on clearGrants", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "anaico-browser-perm-"));
+    const work = path.join(dir, "work");
+    const pic = path.join(work, "pic.png");
+    fs.mkdirSync(work, { recursive: true });
+    fs.writeFileSync(pic, "pngbytes");
+
+    const asked: Array<{ tool: string; summary: string }> = [];
+    let nextDecision: "allow" | "allow-session" | "deny" = "deny";
+    const transport: BrowserTransport = {
+      async call(method, params) {
+        if (method === "read") return { url: "https://example.com/", title: "Example", text: "hi", elements: [] };
+        if (method === "upload") return { uploaded: path.basename(String(params?.filePath || "")) };
+        return { ok: true };
+      },
+    };
+    const svc = createBrowserService({
+      dataDir: dir,
+      mode: () => "work",
+      workDir: () => work,
+      onStop: () => {},
+      askPermission: async (req) => {
+        asked.push({ tool: req.tool, summary: req.summary });
+        return nextDecision;
+      },
+      broadcastNotice: () => {},
+      transport,
+    });
+
+    try {
+      let bound = false;
+      try {
+        await svc.setEnabled(true);
+        bound = true;
+      } catch (err: any) {
+        if (err?.code !== "EPERM" && err?.code !== "EACCES") throw err;
+      }
+      if (bound) {
+        // Denied on first attempt
+        const denied = await svc.callTool("browser_read", {});
+        assert.equal(denied.isError, true);
+        assert.equal(asked.length, 1);
+
+        // Allow for this session covers subsequent calls including uploads without asking again
+        nextDecision = "allow-session";
+        const okRead = await svc.callTool("browser_read", {});
+        assert.equal(okRead.isError, undefined);
+        assert.equal(asked.length, 2);
+
+        const okUpload = await svc.callTool("browser_upload", { path: "pic.png" });
+        assert.equal(okUpload.isError, undefined);
+        assert.equal(asked.length, 2, "no second card after session approval");
+
+        // Clearing grants forces asking again
+        svc.clearGrants();
+        nextDecision = "deny";
+        const afterClear = await svc.callTool("browser_read", {});
+        assert.equal(afterClear.isError, true);
+        assert.equal(asked.length, 3);
+      }
+    } finally {
+      await svc.close();
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

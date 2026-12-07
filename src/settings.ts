@@ -45,6 +45,8 @@ export interface Settings {
   effort: Effort | "default";
   /** How her notes about the user get saved (chat only). Asking is the default. */
   memorySaving: MemorySaving;
+  /** Whether Claude Code loads user-level skills (~/.claude/skills, with hooks off) in work mode. On by default. */
+  claudeSkills: boolean;
   /** Tools pre-approved in work mode. Reads in the folder are cheap; everything else asks. */
   allowedTools: string[];
 }
@@ -70,6 +72,7 @@ const defaults = (): Settings => ({
   studioServer: null,
   effort: "default",
   memorySaving: "ask",
+  claudeSkills: true,
   allowedTools: ["Read", "Grep", "Glob"],
 });
 
@@ -101,6 +104,7 @@ export async function loadSettings(path: string): Promise<Settings> {
   settings.studioBudgetUsd = typeof settings.studioBudgetUsd === "number" && settings.studioBudgetUsd >= 0.5 && settings.studioBudgetUsd <= 200 ? settings.studioBudgetUsd : 5;
   if (settings.effort !== "default" && !isEffort(settings.effort)) settings.effort = "default";
   if (!isMemorySaving(settings.memorySaving)) settings.memorySaving = "ask";
+  settings.claudeSkills = typeof saved.claudeSkills === "boolean" ? saved.claudeSkills : true;
   if (process.env.COMPANION_MODEL) settings.chatModel = process.env.COMPANION_MODEL;
   if (
     process.env.COMPANION_PROVIDER === "ollama" ||
@@ -130,9 +134,9 @@ export async function saveSettings(path: string, settings: Settings): Promise<vo
   } catch {
     // first save
   }
-  const { provider, ollamaModel, cursorModel, opencodeModel, antigravityModel, projectDir, effort, name, nameSet, framePack, studioBackend, studioBudgetUsd, studioLocalBackend, studioPython, studioServer, memorySaving } = settings;
+  const { provider, ollamaModel, cursorModel, opencodeModel, antigravityModel, projectDir, effort, name, nameSet, framePack, studioBackend, studioBudgetUsd, studioLocalBackend, studioPython, studioServer, memorySaving, claudeSkills } = settings;
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify({ ...existing, provider, ollamaModel, cursorModel, opencodeModel, antigravityModel, projectDir, effort, name, nameSet, framePack, studioBackend, studioBudgetUsd, studioLocalBackend, studioPython, studioServer, memorySaving }, null, 2));
+  await writeFile(path, JSON.stringify({ ...existing, provider, ollamaModel, cursorModel, opencodeModel, antigravityModel, projectDir, effort, name, nameSet, framePack, studioBackend, studioBudgetUsd, studioLocalBackend, studioPython, studioServer, memorySaving, claudeSkills }, null, 2));
 }
 
 /**

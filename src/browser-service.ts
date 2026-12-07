@@ -32,7 +32,7 @@ export function acpMcpServers(endpoint?: { name: string; url: string; token: str
 /**
  * True when a provider permission request is specifically for one of this app's own
  * `anaico-browser` MCP tools (so the provider can pass it through to `browser-service.ts`,
- * which enforces per-site and upload approval cards). Never matches third-party MCP tools.
+ * which enforces the per-session built-in browser approval card). Never matches third-party MCP tools.
  */
 export function isBuiltInBrowserTool(tool: string, summary = ""): boolean {
   const hay = `${tool} ${summary}`;
@@ -284,45 +284,27 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   let enabled = false;
   let mcp: BrowserMcpServer | null = null;
   let configPath: string | null = null;
-  /** Origins allowed for browsing and interaction in this session (memory only). */
-  const allowedSites = new Set<string>();
-  /** Origins whitelisted for file uploads in this session (memory only). */
-  const allowedUploadSites = new Set<string>();
+  /** Whether the user has allowed the built-in browser for this session (memory only, resets on restart or /browser off). */
+  let sessionAllowed = false;
   let currentOrigin: string | null = null;
 
   function clearGrants(): void {
-    allowedSites.clear();
-    allowedUploadSites.clear();
+    sessionAllowed = false;
   }
 
-  async function ensureSiteAllowed(origin: string, urlForCard?: string): Promise<boolean> {
-    if (allowedSites.has(origin)) return true;
+  async function ensureSessionAllowed(summary: string, input: Record<string, unknown>): Promise<boolean> {
+    if (sessionAllowed) return true;
     if (!deps.askPermission) return true;
     const decision = await deps.askPermission({
       id: `browser-${crypto.randomUUID()}`,
       tool: "Built-in Browser",
-      summary: `Use ${origin}`,
-      input: urlForCard && urlForCard !== origin ? { site: origin, url: urlForCard } : { site: origin },
-      description: "Allow once for this step, or Allow for this session to let her browse and interact with this site without asking again.",
+      summary,
+      input,
+      description:
+        "Allow once for this step, or Allow for this session to let her use the built-in browser without asking again (resets when the app restarts).",
     });
     if (decision === "deny") return false;
-    if (decision === "allow-session") allowedSites.add(origin);
-    return true;
-  }
-
-  async function ensureUploadAllowed(site: string, safeFile: string): Promise<boolean> {
-    if (allowedUploadSites.has(site)) return true;
-    if (!deps.askPermission) return true;
-    const filename = path.basename(safeFile);
-    const decision = await deps.askPermission({
-      id: `browser-${crypto.randomUUID()}`,
-      tool: "Browser Upload",
-      summary: `Upload ${filename} to ${site}`,
-      input: { file: filename, path: safeFile, site },
-      description: "Allow once for this file, or Allow for this session to whitelist uploads to this site.",
-    });
-    if (decision === "deny") return false;
-    if (decision === "allow-session") allowedUploadSites.add(site);
+    if (decision === "allow-session") sessionAllowed = true;
     return true;
   }
 
@@ -354,56 +336,56 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           if (!check.ok) {
             return { content: [{ type: "text", text: `Blocked URL: ${check.reason}` }], isError: true };
           }
-          const ok = await ensureSiteAllowed(check.url.origin, check.url.href);
+          const ok = await ensureSessionAllowed(`Open ${check.url.origin}`, { site: check.url.origin, url: check.url.href });
           if (!ok) {
-            return { content: [{ type: "text", text: `User denied access to ${check.url.origin}.` }], isError: true };
+            return { content: [{ type: "text", text: `User denied built-in browser access.` }], isError: true };
           }
           const res = await transport.call("open", { url: check.url.href });
           rememberUrl(res);
           return { content: [{ type: "text", text: `Opened ${res.url} (${res.title || "untitled"})` }] };
         }
         case "browser_read": {
-          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
-            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          if (!(await ensureSessionAllowed("Read current browser page", currentOrigin ? { site: currentOrigin } : {}))) {
+            return { content: [{ type: "text", text: "User denied built-in browser access." }], isError: true };
           }
           const res = await transport.call("read", { maxChars: args.maxChars });
           rememberUrl(res);
           return { content: [{ type: "text", text: formatReadResult(res) }] };
         }
         case "browser_click": {
-          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
-            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          if (!(await ensureSessionAllowed("Click in built-in browser", currentOrigin ? { site: currentOrigin } : {}))) {
+            return { content: [{ type: "text", text: "User denied built-in browser access." }], isError: true };
           }
           const res = await transport.call("click", { ref: args.ref, x: args.x, y: args.y });
           rememberUrl(res);
           return { content: [{ type: "text", text: `Clicked. Current page: ${res.url} (${res.title || "untitled"})` }] };
         }
         case "browser_type": {
-          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
-            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          if (!(await ensureSessionAllowed("Type in built-in browser", currentOrigin ? { site: currentOrigin } : {}))) {
+            return { content: [{ type: "text", text: "User denied built-in browser access." }], isError: true };
           }
           const res = await transport.call("type", { ref: args.ref, text: args.text, submit: Boolean(args.submit) });
           rememberUrl(res);
           return { content: [{ type: "text", text: `Typed. Current page: ${res.url} (${res.title || "untitled"})` }] };
         }
         case "browser_key": {
-          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
-            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          if (!(await ensureSessionAllowed("Press key in built-in browser", currentOrigin ? { site: currentOrigin } : {}))) {
+            return { content: [{ type: "text", text: "User denied built-in browser access." }], isError: true };
           }
           const res = await transport.call("key", { key: args.key });
           rememberUrl(res);
           return { content: [{ type: "text", text: `Pressed ${String(args.key)}. Current page: ${res.url}` }] };
         }
         case "browser_scroll": {
-          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
-            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          if (!(await ensureSessionAllowed("Scroll built-in browser", currentOrigin ? { site: currentOrigin } : {}))) {
+            return { content: [{ type: "text", text: "User denied built-in browser access." }], isError: true };
           }
           const res = await transport.call("scroll", { direction: args.direction, amount: args.amount });
           return { content: [{ type: "text", text: `Scrolled to y=${res.scrollY} (max ${res.maxScrollY})` }] };
         }
         case "browser_screenshot": {
-          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
-            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          if (!(await ensureSessionAllowed("Screenshot built-in browser", currentOrigin ? { site: currentOrigin } : {}))) {
+            return { content: [{ type: "text", text: "User denied built-in browser access." }], isError: true };
           }
           const res = await transport.call("screenshot", {});
           rememberUrl(res);
@@ -417,8 +399,8 @@ export function createBrowserService(deps: BrowserServiceDeps) {
         case "browser_upload": {
           const safeFile = resolveUploadPath(String(args.path || ""), deps.workDir());
           const site = currentOrigin || "(current page)";
-          if (!(await ensureUploadAllowed(site, safeFile))) {
-            return { content: [{ type: "text", text: `User denied uploading ${path.basename(safeFile)} to ${site}.` }], isError: true };
+          if (!(await ensureSessionAllowed(`Upload ${path.basename(safeFile)} to ${site}`, { file: path.basename(safeFile), path: safeFile, site }))) {
+            return { content: [{ type: "text", text: "User denied built-in browser access." }], isError: true };
           }
           // Many web image tools (including Gemini) silently drop lossless/alpha WebP uploads.
           // Convert .webp to a clean .png copy in data/browser-uploads/ before attaching.
@@ -439,15 +421,15 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           return { content: [{ type: "text", text: `Attached ${res.uploaded}` }] };
         }
         case "browser_download": {
-          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
-            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          if (!(await ensureSessionAllowed("Download from built-in browser", currentOrigin ? { site: currentOrigin } : {}))) {
+            return { content: [{ type: "text", text: "User denied built-in browser access." }], isError: true };
           }
           const res = await transport.call("download", { waitMs: args.waitMs });
           return { content: [{ type: "text", text: `Downloaded ${res.filename} (${res.bytes} bytes) to ${res.path}` }] };
         }
         case "browser_wait": {
-          if (currentOrigin && !(await ensureSiteAllowed(currentOrigin))) {
-            return { content: [{ type: "text", text: `User denied access to ${currentOrigin}.` }], isError: true };
+          if (!(await ensureSessionAllowed("Wait in built-in browser", currentOrigin ? { site: currentOrigin } : {}))) {
+            return { content: [{ type: "text", text: "User denied built-in browser access." }], isError: true };
           }
           const res = await transport.call("wait", {
             seconds: args.seconds,

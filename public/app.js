@@ -917,18 +917,17 @@ function renderMode() {
   renderName();
   renderBrain();
   $("mode-work").disabled = state.canUseTools === false;
-  $("setuprow").hidden = state.mode !== "work" || state.provider !== "claude";
+  const claudeWork = state.mode === "work" && state.provider === "claude";
+  $("work-advanced").hidden = !claudeWork;
+  $("setuprow").hidden = !claudeWork;
   $("use-setup").checked = Boolean(state.claudeSetup);
   // The whole setup already includes the skills, so the narrower switch only matters without it.
-  $("skillsrow").hidden = $("setuprow").hidden || Boolean(state.claudeSetup);
+  $("skillsrow").hidden = !claudeWork || Boolean(state.claudeSetup);
   $("use-skills").checked = Boolean(state.claudeSkills);
-  $("chromerow").hidden = state.mode !== "work" || state.provider !== "claude";
+  $("chromerow").hidden = !claudeWork;
   $("use-chrome").checked = Boolean(state.claudeChrome);
-  const browserBrains = state.provider === "claude" || state.provider === "antigravity" || state.provider === "cursor" || state.provider === "opencode";
-  $("browserrow").hidden = state.mode !== "work" || !browserBrains || !state.builtInBrowserAvailable;
-  $("use-browser").checked = Boolean(state.builtInBrowser);
   // A phone can see these and turn them off, but only the computer turns them on (the server refuses it from a phone).
-  for (const id of ["use-setup", "use-skills", "use-chrome", "use-browser"]) {
+  for (const id of ["use-setup", "use-skills", "use-chrome"]) {
     const box = $(id);
     box.disabled = onPhone && !box.checked;
     box.parentElement.classList.toggle("computer-only", box.disabled);
@@ -1971,9 +1970,6 @@ $("use-skills").addEventListener("change", () => {
 });
 $("use-chrome").addEventListener("change", () => {
   ws?.send(JSON.stringify({ type: "claude-chrome", value: $("use-chrome").checked }));
-});
-$("use-browser").addEventListener("change", () => {
-  ws?.send(JSON.stringify({ type: "built-in-browser", value: $("use-browser").checked }));
 });
 $("effort").addEventListener("change", () => {
   ws?.send(JSON.stringify({ type: "effort", value: $("effort").value }));

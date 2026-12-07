@@ -1,5 +1,5 @@
 ---
-description: A face for your coding agent. A free, open-source anime character that fronts Claude Code, Grok Build (previously Cursor), opencode or Ollama on your own computer, asks before every command, plays tennis and dances, and can be drawn in new outfits that you make yourself.
+description: A face for your coding agent. A free, open-source anime character that fronts Claude Code, Grok Build (previously Cursor), opencode, Antigravity or Ollama on your own computer, includes a docked built-in browser, asks before every command, plays tennis and dances, and can be drawn in new outfits that you make yourself.
 wide: true
 ---
 
@@ -8,7 +8,7 @@ wide: true
 
 # Anime AI Companion
 
-<p class="lead"><b>A face for your coding agent.</b> A free, open-source anime character on <b>your own computer</b>, in front of Claude Code, Grok Build (previously Cursor), opencode or a local model. She asks before every command and answers from your phone. Drawn by code, she redraws herself on request; in picture packs she dances and plays tennis. And you can have new outfits made for her.</p>
+<p class="lead"><b>A face for your coding agent.</b> A free, open-source anime character on <b>your own computer</b>, in front of Claude Code, Grok Build (previously Cursor), opencode, Antigravity or a local model. She asks before every command, has her own docked built-in browser in the desktop app, and answers from your phone. Drawn by code, she redraws herself on request; in picture packs she dances and plays tennis. And you can have new outfits made for her.</p>
 
 <div class="btns">
 <a class="btn primary" href="download.html">Download</a>
@@ -116,7 +116,8 @@ Risa's dress, casual and school outfits, and the green coat and the tennis outfi
 ![Work mode: she asks before an edit, and the card shows the diff](assets/work.png)
 
 - **Approvals you can read.** Every command and file change waits for you, with the exact text. Looser modes are opt-in and come back to "ask" at every start.
-- **Your brain, your login.** Claude Code, Grok Build (previously Cursor), opencode or a local Ollama model, on your own computer with the account you already have. [Brains](brains.html)
+- **Your brain, your login.** Claude Code, Grok Build (previously Cursor), opencode, Antigravity or a local Ollama model, on your own computer with the account you already have. [Brains](brains.html)
+- **Built-in browser.** In the desktop app, a docked browser pane opens right beside chat for any brain (including vision-capable local models): separate profile, localhost and password fields blocked, one approval per session. [Work mode](work-mode.html#the-built-in-browser)
 - **Carry on from your phone.** One flag lets your phone join the session over your own network and answer the cards. [From your phone](phone.html)
 - **She redraws herself.** "Blue hair and glasses, please," while she is the drawn character. Save looks, switch to any of 19 built-in characters, or import a character card. [Her looks](looks.html)
 

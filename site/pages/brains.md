@@ -8,13 +8,13 @@ The brain is the model that answers you. Pick it from the **Brain** menu under t
 `COMPANION_PROVIDER`. Switching brains starts a new conversation, because they do not share memory. The same
 persona and the same tags drive her face whichever brain you choose.
 
-| | Claude Code | Grok Build (previously Cursor) | opencode | Ollama |
-| --- | --- | --- | --- | --- |
-| Where the model runs | Anthropic | Grok Build (previously Cursor) | whatever your opencode uses | your own machine |
-| Chat | yes | yes (read-only) | yes (no tools) | yes |
-| [Work mode](work-mode.html) | yes | yes | yes | experimental, only for models that report tool support |
-| Approval modes | Ask, Plan, Accept edits, Auto | Ask, Plan, Run everything | Ask, Plan, Run everything | Ask, Plan, Run everything |
-| Sign in once with | `claude` | `cursor-agent login` | `opencode auth login` | nothing |
+| | Claude Code | Grok Build (previously Cursor) | opencode | Antigravity | Ollama |
+| --- | --- | --- | --- | --- | --- |
+| Where the model runs | Anthropic | Grok Build (previously Cursor) | whatever your opencode uses | Google (`agy acp`) | your own machine |
+| Chat | yes | yes (read-only) | yes (no tools) | yes (no tools) | yes |
+| [Work mode](work-mode.html) | yes | yes | yes | yes | experimental, only for models that report tool support |
+| Approval modes | Ask, Plan, Accept edits, Auto | Ask, Plan, Run everything | Ask, Plan, Run everything | Ask, Plan, Run everything | Ask, Plan, Run everything |
+| Sign in once with | `claude` | `cursor-agent login` | `opencode auth login` | `agy` | nothing |
 
 ## With no brain installed
 
@@ -25,7 +25,7 @@ tells you how to get a real brain; [opencode](https://opencode.ai) is the easies
 (`npm install -g opencode-ai`, then restart the app). On Windows, macOS and Linux (x64 and arm64) the page also offers to do it for you: a card asks first, says it will download
 opencode from npm's package registry (about 95 to 115 MB, a fixed version that is checked against a known checksum) into the app's own folder, and fetches nothing until
 you press **Install opencode**; it then switches her to it. That copy keeps its files apart from any other OpenCode on your computer. Installing one is enough: choose it in the **Brain** menu or restart, and the next
-conversation is a real one. On a first start the app uses whichever brain it finds, in the order Claude Code, opencode, Grok Build (previously Cursor), a running
+conversation is a real one. On a first start the app uses whichever brain it finds, in the order Claude Code, opencode, Grok Build (previously Cursor), Antigravity, a running
 Ollama; a brain you chose yourself that has gone missing is not swapped for another one.
 
 ## Which opencode the app uses
@@ -97,7 +97,7 @@ For Ollama and opencode there is a safety net for the clearest requests. When yo
 
 **Work mode with a local model is experimental, and the quality is your responsibility.** If Ollama reports that the
 model supports tool calls (a recent Qwen or Llama, for example; `ollama show <model>` lists its capabilities), the **Work** button
-works with it. She can then read files, search, run a command, create a file and edit one in your project folder. How well a local model
+works with it. She can then read files, search, run a command, create a file and edit one in your project folder, and — in the desktop app — drive the [built-in browser](work-mode.html#the-built-in-browser) (models that also report `vision` get `browser_screenshot` too; non-vision models still have `browser_read`). How well a local model
 uses tools depends entirely on the model and its size: small or older ones call tools badly (wrong arguments, loops, or text
 that only looks like a tool call), and any model can propose a wrong or harmful command or edit with full confidence. Every
 command, file write and edit waits for your approval and shows exactly what it will do, so reading the card is your job.

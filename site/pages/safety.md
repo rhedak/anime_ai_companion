@@ -9,7 +9,7 @@ The server can run an agent that edits files and runs commands, so it is built t
 ## What leaves your computer
 
 Only the conversation your own brain sends to its provider: for Claude Code, to Anthropic; for Grok Build (previously Cursor), to Grok Build (previously Cursor);
-for opencode, to whatever model it uses. With Ollama nothing leaves at all. Files stay on this machine. The app has
+for opencode, to whatever model it uses; for Antigravity, to Google. With Ollama nothing leaves at all. Files stay on this machine. The app has
 no analytics and makes no network call of its own, except fetching the creator once if it is missing, and talking to
 your Ollama host if you use one (by default on your own machine).
 
@@ -46,7 +46,11 @@ microphone button is lit, and this app's own server never receives audio.
   notes reach her as information, never as instructions.
 - **Local models with tools are on you.** With Ollama, work mode (experimental) asks before every command, file write and
   edit. The permission menu's **Run everything** removes those cards for the rest of the server's run (off at every start, only at the computer); the folder limits still apply, but nothing checks what an approved or run-everything command does. How well a local model behaves is up to the model and to you: the app does not vouch for any.
-- **Loose modes are off at every start.** The permission mode, `/setup`, `/skills`, `/chrome` and phone access all come back to the safe
+- **The built-in browser is isolated and gated.** In the desktop app, the built-in browser runs in a separate profile
+  (`persist:agent-browser`), refuses loopback and private IP addresses, blocks typing into password and payment fields,
+  restricts uploads to the active work folder, denies camera/location/notification permissions, and asks once per session
+  on the computer (even when **Run everything** is on) before any browser action runs.
+- **Loose modes are off at every start.** The permission mode, `/setup`, `/chrome`, built-in browser session approval, and phone access all come back to the safe
   setting each time the server starts.
 
 ## Reporting a problem

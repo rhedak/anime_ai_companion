@@ -159,13 +159,13 @@ The server can run an agent that edits files and runs commands. These are not op
   looser mode. Do not add a skip-permissions flag, and do not make a loose mode the default.
 - Permission mode is memory only. Every server start comes back to Ask.
 - Home and `/` are refused as a project folder.
-- A folder's own hooks, settings, and MCP servers stay unloaded unless the user opts in, and
+- A folder's own hooks, settings, and MCP servers stay unloaded unless the user opts in (`/setup on`, hidden under Advanced in the workbar), and
   that opt-in is off at every start. Do not write hooks into their project or their home config.
-  `/skills on` is a narrower opt-in with the same rules (off at every start, refused from a phone): it
+  `/skills` (user-level `~/.claude/skills`, saved in `settings.json`, on by default, tucked under Advanced)
   loads only the user's own settings source (`--setting-sources user`) with hooks switched off
   (`--settings {"disableAllHooks":true}`). A folder's own skills still need `/setup on`, because a skill's
   frontmatter can pre-approve tools.
-  `/chrome on` is the same kind of opt-in (off at every start, refused from a phone, work mode only): it passes
+  `/chrome on` is off at every start, refused from a phone, work mode only, tucked under Advanced: it passes
   Claude Code's own `--chrome` so the Claude in Chrome extension can drive the user's browser. It does not load
   any other MCP server. `--strict-mcp-config` stays unless `/setup` is on. Each browser action still comes through
   the approval card. The extension must already be installed and signed into the same account.
@@ -277,10 +277,10 @@ A command named `agent` is not necessarily that binary.
 **Antigravity** (`src/providers/antigravity.ts`, `antigravity-acp.ts`) is `agy acp`, the same Agent Client Protocol as Grok Build (previously Cursor) and opencode,
 with the user's own install and sign-in (`ANTIGRAVITY_BIN`). Chat is ACP mode `ask`, plan is `plan`, anything else in work mode is `agent`; the menu is Ask, Plan and Run everything (opt-in, memory only, like opencode's; Auto and Accept edits stay Claude-only). Approvals are the shared `session/request_permission` card. Tests fake the ACP process (`test/antigravity-acp.test.ts`).
 
-**The built-in browser** (`app/browser-window.cjs`, `src/browser-service.ts`, `src/browser-mcp.ts`, `src/browser-guard.cjs`, `docs/browser-plan.md`) is `/browser on`: off at every start, work
-mode and the desktop app only, never from a phone. The window runs a separate partition and is driven through `webContents.debugger`; the brains get its tools from a loopback MCP server
-with a random token. `src/browser-guard.cjs` refuses loopback and private addresses on every navigation, redirect and subresource, and lives in `src/` because both the shell and the server
-need it (an installed app has no `app/` beside `src/`). No user-agent spoofing or solving of checks. Phase 0 (real sign-ins on the image sites) has not been tried.
+**The built-in browser** (`app/browser-window.cjs`, `src/browser-service.ts`, `src/browser-mcp.ts`, `src/browser-guard.cjs`, `docs/browser-plan.md`) is wired automatically in work
+mode in the desktop app (never from a phone), and asks once per session on first use — even when `Run everything` is on — before running any browser action (resets on restart or `/browser off`). The pane runs a separate partition (`persist:agent-browser`) and is driven through native Electron APIs (with brief CDP attachment only for file input uploads); the brains get its tools from a loopback MCP server
+with a random token (or native function tools for Ollama). `src/browser-guard.cjs` refuses loopback and private addresses on every navigation, redirect and subresource, and lives in `src/` because both the shell and the server
+need it (an installed app has no `app/` beside `src/`). No user-agent spoofing or solving of checks.
 
 **Ollama** (`src/providers/ollama.ts`, tools in `ollama-tools.ts`) is chat, and work mode for models that take
 tool calls. Ollama only runs the model, so the tools and the call loop are ours: `read_file`, `grep`,

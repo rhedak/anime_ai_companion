@@ -26,7 +26,7 @@ the computer.
 | **Plan** | she reads and proposes a plan; nothing changes until you approve it | all with tools |
 | **Accept edits** | file edits no longer ask; commands still do | Claude Code |
 | **Auto** | Claude Code's own classifier approves routine actions and blocks risky ones | Claude Code |
-| **Everything** | every tool runs without a card, and she keeps going until done | Grok Build (previously Cursor), opencode |
+| **Everything** | every tool runs without a card, and she keeps going until done (the built-in browser still asks once per session) | Grok Build (previously Cursor), opencode, Antigravity, Ollama |
 
 Approval cards also offer *Allow, and accept all edits* (for file edits) and *Allow, and switch to Auto*, like the
 terminal's "yes, and don't ask again".
@@ -45,23 +45,23 @@ folder.
 ## Your own Claude Code setup
 
 By default your own Claude Code setup is **not** loaded: a folder's `.claude/settings*.json` hooks and allow rules,
-your user settings and your MCP servers do not apply, so opening an unfamiliar folder runs nothing of its own. The
-**Use my Claude Code setup** checkbox, or `/setup on`, loads them as in a terminal. Hooks run commands, so it is off
-at every start.
+and your MCP servers do not apply, so opening an unfamiliar folder runs nothing of its own. Expand **Advanced** in the
+workbar and tick **Use my Claude Code setup** (or type `/setup on`) to load them as in a terminal. Hooks run commands,
+so it is off at every start.
 
 ### Skills
 
-Skills are not loaded by default either, so she cannot call one by name and would have to read its file by hand. The
-**Use my skills** checkbox, or `/skills on`, lets her use your own skills (`~/.claude/skills`) by name. It loads your
-user settings, including any permission rules in them, but keeps hooks off. A folder's own skills stay off: those only
-load with the whole setup above. It is off at every start.
+Your own user-level skills (`~/.claude/skills`) are **on by default** for Claude Code in work mode (with hooks kept off
+via `--settings {"disableAllHooks":true}`), and your choice is saved in `data/settings.json`. You can turn them off
+under **Advanced** → **Use my skills** or with `/skills off`. A folder's own skills stay off unless you turn on your
+whole Claude Code setup above.
 
-When she reaches for one of your skills while they are off, she asks before anything is turned on. A folder that has its
+When she reaches for one of your skills while they are turned off, she asks before turning them on. A folder that has its
 own skills says so once.
 
 ### Chrome
 
-The **Use my Chrome** checkbox, or `/chrome on`, lets her drive your own Chrome through the
+Under **Advanced**, **Use my Chrome** (or `/chrome on`) lets her drive your own Chrome through the
 [Claude in Chrome](https://code.claude.com/docs/en/chrome) extension. It passes Claude Code's own `--chrome` and nothing
 else, so your other MCP servers stay unloaded unless the whole setup above is on. The extension has to be installed
 already and signed into the same Claude account. An API-key login keeps Chrome off even with the flag. Browser
@@ -69,12 +69,25 @@ actions use the same approvals as her other tools. It is off at every start, and
 
 ### The built-in browser
 
-In the desktop app, `/browser on` lets her use a browser pane of the app's own, with a profile apart from your Chrome (sign in by hand
-in it; `/browser forget` clears every sign-in). She can open pages, read them, click and type. It is off at every start, only in work
-mode, and a phone cannot turn it on. The app refuses loopback and private addresses (so she cannot open this app's own page and answer her own
-cards), allows only `http` and `https`, grants no camera, location or notification permissions, and every action comes through the usual approval card.
-`/browser show` and `hide` dock or hide the pane. It works with Claude Code, Grok Build (previously Cursor), opencode and Antigravity; Ollama is not wired to it yet.
-Some sites refuse a browser like this (Google sign-in in particular), and some forbid automated use in their terms: that is between you and the site.
+In the desktop app, the built-in browser is ready automatically in work mode — no checkbox or `/browser on` needed first.
+When she first uses it, a single approval card asks on your computer (**even when Run everything is on**); allowing it
+for the session lets her browse freely until the app restarts or you run `/browser off`.
+
+The browser docks into the right side of the app window (moving your companion behind the chat on the left) and keeps
+its own profile apart from your Chrome (sign in by hand in it; `/browser forget` clears every sign-in). She can open
+pages, read them, click, type, scroll, take screenshots, wait for generated images to finish, upload files from your
+work folder (`.webp` files are automatically converted to `.png` so web image tools accept them), and download files.
+
+- **Works with every brain:** Claude Code, Grok Build (previously Cursor), opencode, Antigravity, and tool-capable Ollama
+  models (vision models also receive screenshots; non-vision models use `browser_read`).
+- **Built-in guardrails:** refuses loopback and private addresses (so she cannot open this app's own page and answer her
+  own cards), allows only `http` and `https`, blocks typing into password and payment fields (she calls you over with
+  `browser_ask_user` instead), restricts uploads to the active work folder, denies camera/microphone/location/notification
+  permissions, and cannot be enabled from a phone.
+- **Controls:** `/browser show` and `/browser hide` (or the **File** menu / `✕` button) toggle the docked pane; `/browser off`
+  disables it and revokes the session grant; `/browser forget` clears cookies and sign-ins.
+
+Some sites refuse embedded browsers or forbid automated use in their terms: that is between you and the site.
 
 ## Helpers running in the background
 

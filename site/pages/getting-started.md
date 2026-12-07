@@ -10,7 +10,7 @@ This page is the route from source. For a ready-made app with its own window, [d
 
 - **Node.js 22.18 or newer.** It runs the TypeScript directly: there is no build step. Many systems ship an older Node, and
   `npm install` itself refuses it; with [nvm](https://github.com/nvm-sh/nvm): `nvm install 22 && nvm use 22`.
-- **One brain.** Claude Code (`claude` installed and signed in), Grok Build (`cursor-agent`, previously Cursor), opencode, or Ollama.
+- **One brain.** Claude Code (`claude` installed and signed in), Grok Build (`cursor-agent`, previously Cursor), opencode, Antigravity (`agy`), or Ollama.
   See [Brains](brains.html) for what each one can do.
 - **A checkout of [anime-character-creator](https://github.com/rhedak/anime-character-creator)** next to this repo, at the release
   this version pins (the commands below do that), or `CREATOR_SRC` pointing at its `ts/src` folder (its TypeScript draws her; no Python is needed). If it is missing, the app clones the
@@ -54,8 +54,9 @@ Everything has a default. Set these as environment variables when you start the 
 | --- | --- | --- |
 | `COMPANION_MODEL` | `haiku` | model used for chat |
 | `COMPANION_WORK_MODEL` | `sonnet` | model used in work mode |
-| `COMPANION_PROVIDER` | `claude` | `claude` (Claude Code), `cursor` (Grok Build (previously Cursor) agent), `opencode` or `ollama` (local models); also switchable in the UI |
+| `COMPANION_PROVIDER` | `claude` | `claude` (Claude Code), `cursor` (Grok Build (previously Cursor) agent), `opencode`, `antigravity` or `ollama` (local models); also switchable in the UI |
 | `COMPANION_OPENCODE_MODEL` | `opencode/big-pickle` (free) | model for opencode, `provider/model`; with none chosen the app uses opencode's free Big Pickle, whatever else opencode or your environment would pick |
+| `COMPANION_ANTIGRAVITY_MODEL` | Antigravity's default | model id for Antigravity (`agy acp`) |
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | where Ollama is listening |
 | `COMPANION_OLLAMA_TOOLS` | unset | model names (comma separated) or `all` that you vouch can use tools, when your Ollama cannot report it |
 | `COMPANION_OLLAMA_CTX` | `16384` | context size asked of Ollama in work mode with tools |
@@ -66,6 +67,7 @@ Everything has a default. Set these as environment variables when you start the 
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | Claude Code's own folder, which she reads sessions and skills from |
 | `CURSOR_AGENT` | `cursor-agent` | the command that starts the Grok Build (previously Cursor) agent |
 | `OPENCODE_BIN` | `opencode` | the command that starts opencode |
+| `ANTIGRAVITY_BIN` | `agy` | the command that starts Antigravity |
 | `PORT` | `3737` | |
 | `COMPANION_NO_SHELL` | unset | set to `1` to turn off the `!command` box ([safety](safety.html)) |
 | `COMPANION_NO_NUDGE` | unset | set to `1` to silence the friendly reminder below |
@@ -82,7 +84,7 @@ prints what is missing and how to fix it. Nothing is installed or changed, and i
 
 1. **Check the version.** `node --version` should say 22.18 or newer. The creator's `ts/src` folder (`CREATOR_SRC`) must have
    `render.ts` in it.
-2. **Check the brain.** `claude` (or `cursor-agent`, or `opencode`) must be on your PATH and signed in.
+2. **Check the brain.** `claude` (or `cursor-agent`, `opencode`, or `agy`) must be on your PATH and signed in.
 3. **Check the port.** Something else may be using 3737: set `PORT`.
 4. **Read the log.** In the background mode it is `data/server.log`. Problems in the page itself also show as an
    orange line in the chat.

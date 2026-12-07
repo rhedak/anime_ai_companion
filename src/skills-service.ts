@@ -25,6 +25,10 @@ export interface SkillsDeps {
   /** Her name, for the question. */
   name(): string;
   remoteRefusal(): string;
+  /** Starting state (default true: user skills load with hooks disabled). */
+  initialEnabled?: boolean;
+  /** Called whenever the user toggles skills on or off. */
+  onChange?: (on: boolean) => void;
 }
 
 /**
@@ -33,8 +37,8 @@ export interface SkillsDeps {
  * skills.ts and the safety notes of AGENTS.md.
  */
 export function createSkillsService(deps: SkillsDeps) {
-  /** The switch. Never saved: it loads the user's own settings (without their hooks), so each start begins without. */
-  let on = false;
+  /** Whether user-level skills (~/.claude/skills, hooks off) are loaded in work mode. */
+  let on = deps.initialEnabled ?? true;
   /** Folders already told about, so the notice comes once per folder and run. */
   const noticed = new Set<string>();
   /** Asked once per conversation: a "no" is not asked again until she is cleared or the setting changes. */
@@ -50,6 +54,7 @@ export function createSkillsService(deps: SkillsDeps) {
     else {
       on = want;
       offered = false;
+      deps.onChange?.(want);
       deps.reconfigure(); // restarts claude; the conversation carries on
       // She only hears about it with the next message: the running conversation keeps its first prompt.
       deps.pushNote(

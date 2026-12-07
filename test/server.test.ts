@@ -926,19 +926,23 @@ describe("work mode", { skip }, () => {
     return from;
   }
 
-  test("a folder with its own skills says they stay off, and offers the user's own", async () => {
+  test("a folder with its own skills says they stay off, and user skills are on by default", async () => {
     const c = await server.client();
     await c.next("history");
     const from = await enterWork(c);
+    const modeMsg = await c.next((e) => e.type === "mode" && e.mode === "work", 5000, from - 1);
+    assert.equal(modeMsg.claudeSkills, true);
     const notice = await c.next((e) => e.type === "notice" && /This folder has 1 skill/.test(e.text), 5000, from);
     assert.match(notice.text, /\/setup on/);
-    assert.match(notice.text, /You have 1 skill in ~\/\.claude\/skills[^]*\/skills on/);
   });
 
-  test("when she reaches for a skill that is not loaded the user is asked once, and 'load' restarts her with their skills and no hooks", async () => {
+  test("when skills are turned off and she reaches for a skill, the user is asked once, and 'load' restarts her with their skills and no hooks", async () => {
     const c = await server.client();
     await c.next("history");
     await enterWork(c);
+    const offFrom = c.mark;
+    c.say("/skills off");
+    await c.next((e) => e.type === "mode" && e.claudeSkills === false, 5000, offFrom);
     await fresh(c);
     const from = c.mark;
     c.say("TOOLFAIL please");
