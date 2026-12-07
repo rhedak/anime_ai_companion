@@ -1,0 +1,378 @@
+{
+  "format": 1,
+  "id": "university-town",
+  "title": "Autumn at Minazuki",
+  "subtitle": "Three days before the Autumn Showcase",
+  "blurb": "You transfer mid-year to Minazuki University, a prestigious campus tucked inside a quiet Japanese valley town. With the Autumn Showcase three days away, you find yourself pulled between Risa's underfunded town-archive booth and Franzi's flagship lab demo.",
+  "setting": {
+    "town": "Minazuki Town",
+    "university": "Minazuki University",
+    "season": "Early autumn — crisp golden afternoons, red maple and ginkgo hills, quiet riverbanks",
+    "genre": "Grounded contemporary slice-of-life romance (zero magic)",
+    "crucible": "The Autumn Open Campus & Showcase on Day 3 evening. As a mid-year transfer, the protagonist must commit to one Showcase track by Day 3 morning: helping Risa save her town-archive booth or helping Franzi pull off her flagship lab demo."
+  },
+  "protagonist": {
+    "defaultName": "Ren",
+    "pack": "student-casual",
+    "age": 21,
+    "bio": "A 21-year-old transfer student arriving from a busy Tokyo university for a fresh start. Observant and quick to adapt on the surface, with a subtle habit of keeping one foot out the door after burning out at his old school. Leave his day-to-day temperament to whatever the player types."
+  },
+  "characters": [
+    {
+      "id": "risa",
+      "name": "Risa",
+      "pack": "risa-dress",
+      "role": "3rd-year undergrad & orientation buddy; runs the tiny Minazuki Local Archive & Photography Club",
+      "age": 21,
+      "personality": "Shy, gentle, and quick to apologize for taking up space, complicated by quiet stubbornness whenever her archive project or someone's loneliness is on the line. Wants to keep her small Day 3 Showcase booth alive without bothering anyone; needs to ask for help out loud and claim what she wants.",
+      "voice": "Shorter, slightly hesitant phrasing when talking about herself; suddenly clear, warm, and concrete when pointing out small details around town or defending her club's work."
+    },
+    {
+      "id": "franzi",
+      "name": "Franzi",
+      "pack": "franzi-dress",
+      "role": "Graduate researcher & TA leading Minazuki's flagship lab",
+      "age": 26,
+      "personality": "Originally came to Japan from Germany right after her Abitur because she loved anime; years later, everyone puts her on a pedestal as the effortless perfectionist running the lab. Composed, slightly formal, dry understated wit; shows care through structure and practical help. Secretly exhausted from carrying the lab's Day 3 demo alone and hiding the softer, nerdy passion that brought her to Japan. Needs to drop her armor of composure and let someone see her uncertain.",
+      "voice": "Smooth, composed, slightly formal sentences with dry understated wit. When her guard cracks, her lines shorten and she goes quiet for a beat before answering."
+    }
+  ],
+  "relationship": "Risa and Franzi are warm, slightly asymmetrical acquaintances. Franzi occasionally slips into Risa's quiet archive clubroom for old 1970s town maps and tea to escape lab pressure, and Risa admires Franzi from half a step away. Neither is ever a villain; both have real human stakes in the Day 3 Showcase.",
+  "locations": {
+    "station-plaza": { "name": "Minazuki Station Plaza", "bg": "station-plaza" },
+    "campus-avenue": { "name": "Minazuki Campus Avenue", "bg": "campus-avenue" },
+    "flagship-lab": { "name": "Flagship Research Lab", "bg": "flagship-lab" },
+    "riverside": { "name": "Minazuki Riverside", "bg": "riverside-sunset" },
+    "town-street": { "name": "Old Shopping Street", "bg": "riverside-sunset" },
+    "archive-room": { "name": "Local Archive Clubroom", "bg": "archive-room" },
+    "hillside-overlook": { "name": "Hillside Overlook", "bg": "hillside-overlook" }
+  },
+  "startBeat": "day1_station",
+  "maxImprovTurns": 3,
+  "divergenceThreshold": 3,
+  "beats": [
+    {
+      "id": "day1_station",
+      "day": 1,
+      "timeOfDay": "Morning",
+      "locationId": "station-plaza",
+      "cast": [{ "id": "risa", "slot": "center", "emotion": "shy" }],
+      "summary": "Arrival at Minazuki Station. Risa meets the protagonist as his orientation buddy with a hand-drawn map of town.",
+      "direction": "Open with crisp autumn mountain air, a quiet two-car local train pulling away, and Risa holding a slightly smudged hand-drawn map of Minazuki Town. She apologizes twice for getting the station exit wrong, then brightens when she points out the cedar ridge and the university bell tower above the roofs. Keep it warm, concrete, and brief; end on a natural moment for the player to respond.",
+      "branches": [
+        {
+          "intent": "Warm, encouraging, or curious about Risa's hand-drawn map or the town",
+          "nextBeat": "day1_campus",
+          "affection": { "risa": 1 },
+          "setFlags": ["praised_risa_map"]
+        },
+        {
+          "intent": "Businesslike, focused on getting straight to campus and checking in at the lab",
+          "nextBeat": "day1_campus",
+          "affection": { "risa": 0 }
+        }
+      ]
+    },
+    {
+      "id": "day1_campus",
+      "day": 1,
+      "timeOfDay": "Afternoon",
+      "locationId": "campus-avenue",
+      "cast": [
+        { "id": "risa", "slot": "left", "emotion": "neutral" },
+        { "id": "franzi", "slot": "right", "emotion": "neutral" }
+      ],
+      "summary": "Campus tour along the ginkgo avenue leads to the flagship lab, where Franzi intercepts the protagonist's transfer file.",
+      "direction": "Ginkgo leaves drift across stone steps leading up to the glass-and-timber research wing. Risa hands off the orientation packet and introduces Franzi, the graduate TA who runs the flagship lab the protagonist transferred for. Franzi is poised and dryly witty; she notices he transferred from Tokyo mid-year and asks with a slight smile whether he came for the research or the peace and quiet. Mention the Autumn Open Campus Showcase is in three days, and both Risa (her small archive booth) and Franzi (the lab demo) have their hands full. End as afternoon turns toward evening so the player can decide how to spend the evening.",
+      "branches": [
+        {
+          "intent": "Offer to go with Risa to help photograph an old riverside shop before sunset",
+          "nextBeat": "day1_evening_risa",
+          "affection": { "risa": 1 },
+          "setFlags": ["day1_risa"]
+        },
+        {
+          "intent": "Stay with Franzi to look over the flagship lab equipment and Showcase demo",
+          "nextBeat": "day1_evening_franzi",
+          "affection": { "franzi": 1 },
+          "setFlags": ["day1_franzi"]
+        },
+        {
+          "intent": "Decline both for now and explore Minazuki Town on his own before dusk",
+          "nextBeat": "day1_evening_town",
+          "setFlags": ["day1_solo"]
+        }
+      ]
+    },
+    {
+      "id": "day1_evening_risa",
+      "day": 1,
+      "timeOfDay": "Evening",
+      "locationId": "riverside",
+      "cast": [{ "id": "risa", "slot": "center", "emotion": "happy" }],
+      "summary": "Golden hour along Minazuki River with Risa and her film camera.",
+      "direction": "Warm late-afternoon light on the river embankment and old wooden shopfronts. Risa's shyness fades as soon as she looks through her viewfinder: she explains that the university brings grants and headlines, while the old clockmaker's shop across the bridge is closing next spring. Plant one quiet seed of trouble: the student council is thinking of cutting her tiny archive booth from Saturday's Showcase because she only has one member. Let the player respond before transitioning to Day 2 morning.",
+      "branches": [
+        {
+          "intent": "Reassure Risa, offer to help with the photos/booth, or share something honest about why he left Tokyo",
+          "nextBeat": "day2_archive",
+          "affection": { "risa": 2 },
+          "setFlags": ["knows_risa_booth_risk"]
+        },
+        {
+          "intent": "Keep it light, polite, or head back to the dorms for the night",
+          "nextBeat": "day2_archive",
+          "affection": { "risa": 1 },
+          "setFlags": ["knows_risa_booth_risk"]
+        }
+      ]
+    },
+    {
+      "id": "day1_evening_franzi",
+      "day": 1,
+      "timeOfDay": "Evening",
+      "locationId": "flagship-lab",
+      "cast": [{ "id": "franzi", "slot": "center", "emotion": "thinking" }],
+      "summary": "After-hours in the flagship lab with Franzi as the Showcase prototype throws a quiet calibration snag.",
+      "direction": "Quiet hum of servers and amber sunset light through tall lab windows. Franzi pours two mugs of black coffee with effortless poise and walks the protagonist through the Showcase demo. A sensor log throws a stubborn drift error; Franzi brushes it off as trivial, though her shoulders tighten and she has clearly been staying past midnight all week. A small anime keychain half-tucked inside her laptop sleeve can be spotted if the protagonist looks closely. Let the player react before moving to Day 2 morning.",
+      "branches": [
+        {
+          "intent": "Notice her exhaustion or the anime keychain, or offer genuine help without treating her like an untouchable genius",
+          "nextBeat": "day2_archive",
+          "affection": { "franzi": 2 },
+          "setFlags": ["knows_franzi_lab_snag", "noticed_franzi_keychain"]
+        },
+        {
+          "intent": "Focus strictly on the technical problem or wrap up for the evening",
+          "nextBeat": "day2_archive",
+          "affection": { "franzi": 1 },
+          "setFlags": ["knows_franzi_lab_snag"]
+        }
+      ]
+    },
+    {
+      "id": "day1_evening_town",
+      "day": 1,
+      "timeOfDay": "Evening",
+      "locationId": "riverside",
+      "cast": [],
+      "summary": "A quiet solo walk through Minazuki's dusk shopping street and riverbank.",
+      "direction": "First evening alone in Minazuki. Warm lanterns flicker on along the river; a bakery owner mistakes him for a new researcher and hands him a warm chestnut bun. The town feels small enough that everyone notices a new face, yet calm enough to hear the river. Give the protagonist a quiet beat to take in the town and decide what he wants from this transfer before Day 2 morning.",
+      "branches": [
+        {
+          "intent": "Reflect on the town or head back to the dorm ready for Day 2",
+          "nextBeat": "day2_archive",
+          "setFlags": ["explored_town_solo"]
+        }
+      ]
+    },
+    {
+      "id": "day2_archive",
+      "day": 2,
+      "timeOfDay": "Morning",
+      "locationId": "archive-room",
+      "cast": [
+        { "id": "risa", "slot": "left", "emotion": "happy" },
+        { "id": "franzi", "slot": "right", "emotion": "neutral" }
+      ],
+      "summary": "Ensemble scene in Risa's tiny archive clubroom: Franzi drops by for a 1970s town map and roasted green tea.",
+      "direction": "Sunlight through dusty blinds onto stacks of photo albums and rolled town maps. Risa brews hojicha while Franzi sits perched on a folding chair studying a 1974 watershed map. Show their genuine warmth and subtle contrast: Franzi relaxes half an inch in this room, and Risa admires her from half a step away. Both Day 3 deadlines collide openly here: Risa needs a second pair of hands this afternoon to finish mounting her photo prints before the booth review, and Franzi needs someone sharp to run calibration tests in the lab before the fellowship committee arrives tomorrow. End with both politely insisting the protagonist should do whichever matters most to him.",
+      "branches": [
+        {
+          "intent": "Spend the afternoon helping Risa photograph the hillside overlook and mount prints",
+          "nextBeat": "day2_afternoon_risa",
+          "affection": { "risa": 2 },
+          "setFlags": ["day2_risa"]
+        },
+        {
+          "intent": "Spend the afternoon in the flagship lab debugging the demo with Franzi",
+          "nextBeat": "day2_afternoon_franzi",
+          "affection": { "franzi": 2 },
+          "setFlags": ["day2_franzi"]
+        },
+        {
+          "intent": "Try to split time, stay neutral, or work on his own transfer seminar notes",
+          "nextBeat": "day2_afternoon_solo",
+          "affection": { "risa": 0, "franzi": 0 },
+          "setFlags": ["day2_solo"]
+        }
+      ]
+    },
+    {
+      "id": "day2_afternoon_risa",
+      "day": 2,
+      "timeOfDay": "Afternoon",
+      "locationId": "hillside-overlook",
+      "cast": [{ "id": "risa", "slot": "center", "emotion": "shy" }],
+      "summary": "On the maple hillside overlooking Minazuki Valley, Risa opens up about why she refuses to let the town's story be forgotten.",
+      "direction": "Red maples frame the whole valley below: the gleaming university hilltop and the old tiled roofs along the river. Risa admits she always apologizes first because she grew up feeling small next to brilliant transfer students like Franzi, yet she refuses to give up her booth because the town kept the university alive for seventy years. Let the player respond with honesty or warmth before evening falls.",
+      "branches": [
+        {
+          "intent": "Encourage Risa to stand her ground and promise to be there for her booth",
+          "nextBeat": "day2_eve",
+          "affection": { "risa": 2 },
+          "setFlags": ["risa_opened_up"]
+        },
+        {
+          "intent": "Listen kindly without making a firm promise yet",
+          "nextBeat": "day2_eve",
+          "affection": { "risa": 1 }
+        }
+      ]
+    },
+    {
+      "id": "day2_afternoon_franzi",
+      "day": 2,
+      "timeOfDay": "Afternoon",
+      "locationId": "flagship-lab",
+      "cast": [{ "id": "franzi", "slot": "center", "emotion": "shy" }],
+      "summary": "Working side by side in the lab, Franzi drops her perfectionist mask and shares why she came from Germany after her Abitur.",
+      "direction": "After cracking half the calibration drift together, Franzi leans back against the workbench and lets out a quiet laugh. If the player talks to her as an equal rather than a mentor on a pedestal, she confesses something almost nobody at Minazuki knows: she did not come to Japan from Germany right after her Abitur because of grand academic ambition—she came because she fell in love with anime and wanted to see a real countryside town like the ones she watched on screen. Now everyone expects an untouchable prodigy, and she is tired of carrying the facade alone. Let the player respond before evening.",
+      "branches": [
+        {
+          "intent": "Meet her honesty warmly—treat her as a real person, not a pedestal genius, and back her for tomorrow",
+          "nextBeat": "day2_eve",
+          "affection": { "franzi": 2 },
+          "setFlags": ["franzi_opened_up"]
+        },
+        {
+          "intent": "Keep it respectful and composed without overstepping",
+          "nextBeat": "day2_eve",
+          "affection": { "franzi": 1 }
+        }
+      ]
+    },
+    {
+      "id": "day2_afternoon_solo",
+      "day": 2,
+      "timeOfDay": "Afternoon",
+      "locationId": "campus-avenue",
+      "cast": [],
+      "summary": "A brisk autumn afternoon walking the campus grounds and settling into Minazuki at his own pace.",
+      "direction": "Students are stringing paper banners along the ginkgo avenue for tomorrow's Autumn Showcase. The protagonist checks his transfer schedule, chats briefly with a local carpenter setting up wooden stalls, and realizes he can either commit to someone's corner tomorrow morning or walk the festival on his own terms. Transition cleanly to Showcase Eve.",
+      "branches": [
+        {
+          "intent": "Head toward campus courtyard as evening settles in",
+          "nextBeat": "day2_eve"
+        }
+      ]
+    },
+    {
+      "id": "day2_eve",
+      "day": 2,
+      "timeOfDay": "Evening",
+      "locationId": "campus-avenue",
+      "cast": [
+        { "id": "risa", "slot": "left", "emotion": "sad" },
+        { "id": "franzi", "slot": "right", "emotion": "thinking" }
+      ],
+      "summary": "Showcase Eve — the route lock. Tomorrow morning's schedule overlaps completely: Risa's archive booth review and Franzi's flagship lab demo happen at the exact same hour.",
+      "direction": "Lanterns glow along the ginkgo avenue at dusk. Both Risa and Franzi cross paths with the protagonist near the main noticeboard, where the final Showcase timetable is posted: the Local Archive booth inspection and the Flagship Lab fellowship demo are scheduled at the exact same morning slot. Neither asks him to abandon the other; Risa quietly tries to say she will manage alone even though her hands are shaking slightly, and Franzi maintains a calm smile that doesn't quite reach her eyes. This is the decisive choice: who will he stand beside tomorrow morning—Risa, Franzi, or neither (attending the Showcase independently)?",
+      "branches": [
+        {
+          "intent": "Choose to stand with Risa and help save her archive booth tomorrow",
+          "nextBeat": "day3_risa_showcase",
+          "affection": { "risa": 2 },
+          "setFlags": ["route_risa"]
+        },
+        {
+          "intent": "Choose to stand with Franzi and run the flagship lab demo with her tomorrow",
+          "nextBeat": "day3_franzi_showcase",
+          "affection": { "franzi": 2 },
+          "setFlags": ["route_franzi"]
+        },
+        {
+          "intent": "Choose not to pick a side—attend the Showcase independently and support both from afar",
+          "nextBeat": "day3_solo_showcase",
+          "setFlags": ["route_solo"]
+        }
+      ]
+    },
+    {
+      "id": "day3_risa_showcase",
+      "day": 3,
+      "timeOfDay": "Afternoon",
+      "locationId": "archive-room",
+      "cast": [{ "id": "risa", "slot": "center", "emotion": "happy" }],
+      "summary": "Risa Route — Showcase day! Together you save the town-archive booth, and Risa finally speaks up for her work.",
+      "direction": "Busy Autumn Showcase energy. When a skeptical council member questions why the tiny archive booth deserves space next to the engineering labs, Risa takes a breath, looks at the protagonist, and speaks clearly and unapologetically about the town's people and photos. Visitors—including the old clockmaker and even Franzi stopping by with a warm nod—crowd the display. The booth is saved. As late afternoon turns gold, Risa asks if you will walk down to the riverbank with her once the crowd thins.",
+      "branches": [
+        {
+          "intent": "Walk down to the sunset riverbank with Risa",
+          "nextBeat": "ending_risa",
+          "affection": { "risa": 1 }
+        }
+      ]
+    },
+    {
+      "id": "ending_risa",
+      "day": 3,
+      "timeOfDay": "Sunset",
+      "locationId": "riverside",
+      "cast": [{ "id": "risa", "slot": "center", "emotion": "shy" }],
+      "ending": { "id": "risa", "title": "Golden Hour at Minazuki River" },
+      "summary": "Risa Ending — A quiet sunset confession by the river.",
+      "direction": "Warm amber river light, autumn wind in the reeds. Risa holds a fresh print of the town map and the protagonist's first day at the station. Without apologizing this time, she tells him plainly that she wants him to stay in Minazuki—and wants to keep walking this town beside him. Close warmly on a genuine, earned emotional beat and mark the ending.",
+      "branches": []
+    },
+    {
+      "id": "day3_franzi_showcase",
+      "day": 3,
+      "timeOfDay": "Afternoon",
+      "locationId": "flagship-lab",
+      "cast": [{ "id": "franzi", "slot": "center", "emotion": "happy" }],
+      "summary": "Franzi Route — Showcase day! Together you pull off the flagship lab demo, and Franzi credits you openly.",
+      "direction": "High-stakes morning in the packed flagship lab. A live sensor hiccup threatens the demo mid-presentation; instead of freezing or trying to hide it alone, Franzi meets the protagonist's eyes and lets him handle the backup calibration while she walks the committee through the theory with effortless grace. The demo succeeds, securing her fellowship. Afterward, she slips off her lab coat and asks if he wants to skip the faculty reception and walk up to the hillside overlook before twilight.",
+      "branches": [
+        {
+          "intent": "Skip the reception and walk up to the hillside overlook with Franzi",
+          "nextBeat": "ending_franzi",
+          "affection": { "franzi": 1 }
+        }
+      ]
+    },
+    {
+      "id": "ending_franzi",
+      "day": 3,
+      "timeOfDay": "Sunset",
+      "locationId": "hillside-overlook",
+      "cast": [{ "id": "franzi", "slot": "center", "emotion": "shy" }],
+      "ending": { "id": "franzi", "title": "Beyond the Pedestal" },
+      "summary": "Franzi Ending — A twilight walk where she drops her armor and shares her real self.",
+      "direction": "Violet-and-gold twilight over Minazuki Valley, campus lanterns lighting up below. Franzi is no longer the untouchable TA; she jokes quietly about the anime episodes that first made her pack her bags after her Abitur, then turns serious and admits she hasn't felt this unguarded in years. She asks him to stay by her side—not as an assistant, just as himself. Close warmly on a genuine, earned beat and mark the ending.",
+      "branches": []
+    },
+    {
+      "id": "day3_solo_showcase",
+      "day": 3,
+      "timeOfDay": "Afternoon",
+      "locationId": "campus-avenue",
+      "cast": [
+        { "id": "risa", "slot": "left", "emotion": "happy" },
+        { "id": "franzi", "slot": "right", "emotion": "happy" }
+      ],
+      "summary": "Solo / Friendship Route — Walking the Autumn Showcase on his own footing, cheering on both Risa and Franzi.",
+      "direction": "Bright autumn festival atmosphere. The protagonist visits both Risa's archive booth and Franzi's lab demo during the afternoon, lending a quick hand where he can without belonging solely to either track. Both pull through in their own way—Risa finds her voice with the visitors, and Franzi finishes her presentation with a wry, relieved smile. As evening lanterns light the avenue, the three share warm roasted chestnuts together.",
+      "branches": [
+        {
+          "intent": "Take in the evening festival with both of them",
+          "nextBeat": "ending_solo"
+        }
+      ]
+    },
+    {
+      "id": "ending_solo",
+      "day": 3,
+      "timeOfDay": "Sunset",
+      "locationId": "campus-avenue",
+      "cast": [
+        { "id": "risa", "slot": "left", "emotion": "happy" },
+        { "id": "franzi", "slot": "right", "emotion": "happy" }
+      ],
+      "ending": { "id": "solo", "title": "First Term in Minazuki" },
+      "summary": "Solo / Friendship Ending — Finding his own place in Minazuki Town.",
+      "direction": "Lanterns sway under the ginkgo trees as the Showcase winds down. For the first time since leaving Tokyo, the protagonist realizes he isn't looking for an exit anymore. Risa waves from across the courtyard with her camera; Franzi raises a paper cup of hot cider in a quiet toast. Close on a warm, hopeful new-beginning epilogue and mark the ending.",
+      "branches": []
+    }
+  ]
+}

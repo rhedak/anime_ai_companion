@@ -1,0 +1,341 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { Provider, ProviderEvent, SessionConfig } from "./providers/types.ts";
+import {
+  applyStoryUpdate,
+  buildStorySystemPrompt,
+  buildStoryTurnContext,
+  createInitialStoryState,
+  deleteSaveFile,
+  isStoryId,
+  listSaveSlots,
+  listStories,
+  loadSaveFile,
+  loadStory,
+  parseStoryOutput,
+  resolveStoryBgPath,
+  writeSaveFile,
+  type StoryCatalogItem,
+  type StoryEmotion,
+  type StoryManifest,
+  type StorySaveState,
+} from "./story.ts";
+
+export interface StoryServiceDeps {
+  bundledStoriesDir: string;
+  userStoriesDir: string;
+  savesDir: string;
+  bundledPacksDir: string;
+  userPacksDir: string;
+  /** Creates a fresh, isolated brain provider in chat mode (no tools, no Chat/Work transcript). */
+  createProvider: (persona: (config: SessionConfig) => string) => Provider;
+  /** Broadcasts a JSON message to connected clients. */
+  broadcast: (msg: Record<string, unknown>) => void;
+  /** Returns true when no real brain is available (basic scripted mode). */
+  isBasicMode: () => boolean;
+}
+
+export interface StorySpriteView {
+  id: string;
+  name: string;
+  slot: "left" | "center" | "right";
+  emotion: StoryEmotion;
+  speaking: boolean;
+  imageUrl: string | null;
+}
+
+export interface StoryClientState {
+  storyId: string;
+  title: string;
+  subtitle?: string;
+  protagonistName: string;
+  protagonistImageUrl: string | null;
+  beatId: string;
+  day: number;
+  timeOfDay: string;
+  locationName: string;
+  bgUrl: string | null;
+  cast: StorySpriteView[];
+  speaker: string;
+  speakerName: string;
+  emotion: StoryEmotion;
+  affection: Record<string, number>;
+  flags: string[];
+  improvTurns: number;
+  maxImprovTurns: number;
+  divergenceScore: number;
+  divergenceThreshold: number;
+  suggestWorkMode: boolean;
+  ending: { id: string; title: string } | null;
+  turns: StorySaveState["turns"];
+  busy: boolean;
+  slots: ReturnType<typeof listSaveSlots>;
+}
+
+const VALID_PACK = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+
+function resolvePackFrameUrl(pack: string, emotion: StoryEmotion, userPacksDir: string, bundledPacksDir: string): string | null {
+  if (!VALID_PACK.test(pack)) return null;
+  for (const root of [userPacksDir, bundledPacksDir]) {
+    const dir = path.join(root, pack);
+    if (!fs.existsSync(dir)) continue;
+    for (const stem of [emotion, "neutral"]) {
+      const full = path.join(dir, `${stem}.webp`);
+      if (fs.existsSync(full) && fs.statSync(full).isFile()) {
+        return `/pack-frame/${encodeURIComponent(pack)}/${encodeURIComponent(stem)}/full`;
+      }
+    }
+  }
+  return null;
+}
+
+export function createStoryService(deps: StoryServiceDeps) {
+  let manifest: StoryManifest | null = null;
+  let state: StorySaveState | null = null;
+  let provider: Provider | null = null;
+  let busy = false;
+  let rawBuffer = "";
+
+  function resetProvider(): void {
+    if (provider) {
+      try {
+        provider.close();
+      } catch {}
+      provider = null;
+    }
+    busy = false;
+    rawBuffer = "";
+  }
+
+  function toClientState(): StoryClientState | null {
+    if (!manifest || !state) return null;
+    const bgPath = state.bg ? resolveStoryBgPath(manifest.id, state.bg, deps.bundledStoriesDir, deps.userStoriesDir) : null;
+    const bgUrl = bgPath && state.bg ? `/story-bg/${encodeURIComponent(manifest.id)}/${encodeURIComponent(state.bg)}` : null;
+    const cast: StorySpriteView[] = state.cast.map((m) => {
+      const char = manifest!.characters.find((c) => c.id === m.id);
+      const pack = char?.pack ?? "";
+      return {
+        id: m.id,
+        name: char?.name ?? m.id,
+        slot: m.slot,
+        emotion: m.emotion,
+        speaking: state!.speaker === m.id,
+        imageUrl: pack ? resolvePackFrameUrl(pack, m.emotion, deps.userPacksDir, deps.bundledPacksDir) : null,
+      };
+    });
+    const protagonistImageUrl = resolvePackFrameUrl(
+      manifest.protagonist.pack,
+      "neutral",
+      deps.userPacksDir,
+      deps.bundledPacksDir,
+    );
+    return {
+      storyId: manifest.id,
+      title: manifest.title,
+      subtitle: manifest.subtitle,
+      protagonistName: state.protagonistName,
+      protagonistImageUrl,
+      beatId: state.beatId,
+      day: state.day,
+      timeOfDay: state.timeOfDay,
+      locationName: state.locationName,
+      bgUrl,
+      cast,
+      speaker: state.speaker,
+      speakerName: state.speakerName,
+      emotion: state.emotion,
+      affection: { ...state.affection },
+      flags: [...state.flags],
+      improvTurns: state.improvTurns,
+      maxImprovTurns: manifest.maxImprovTurns,
+      divergenceScore: state.divergenceScore,
+      divergenceThreshold: manifest.divergenceThreshold,
+      suggestWorkMode: state.suggestWorkMode,
+      ending: state.ending,
+      turns: state.turns,
+      busy,
+      slots: listSaveSlots(deps.savesDir, manifest.id),
+    };
+  }
+
+  function emitState(): void {
+    const view = toClientState();
+    if (view) deps.broadcast({ type: "story-state", state: view });
+  }
+
+  function emitCatalog(): void {
+    deps.broadcast({ type: "story-catalog", stories: getCatalog() });
+  }
+
+  function handleProviderEvent(ev: ProviderEvent): void {
+    if (ev.type === "delta") {
+      rawBuffer += ev.text;
+      const { text } = parseStoryOutput(rawBuffer);
+      deps.broadcast({ type: "story-delta", text });
+    } else if (ev.type === "done") {
+      busy = false;
+      const finished = rawBuffer;
+      rawBuffer = "";
+      if (manifest && state && finished.trim()) {
+        const { text, update } = parseStoryOutput(finished);
+        state = applyStoryUpdate(manifest, state, update);
+        if (text) {
+          state.turns.push({
+            role: "story",
+            speaker: state.speaker,
+            speakerName: state.speakerName,
+            emotion: state.emotion,
+            text,
+            beatId: state.beatId,
+            day: state.day,
+            timeOfDay: state.timeOfDay,
+            locationName: state.locationName,
+            timestamp: Date.now(),
+          });
+        }
+        writeSaveFile(deps.savesDir, manifest.id, "auto", state);
+      }
+      emitState();
+      emitCatalog();
+    } else if (ev.type === "error") {
+      busy = false;
+      rawBuffer = "";
+      deps.broadcast({ type: "story-error", message: ev.message });
+      emitState();
+    }
+  }
+
+  function ensureProvider(): Provider {
+    if (provider) return provider;
+    const p = deps.createProvider(() => {
+      if (!manifest || !state) return "";
+      return buildStorySystemPrompt(manifest, state);
+    });
+    provider = p;
+    return p;
+  }
+
+  function getCatalog(): StoryCatalogItem[] {
+    return listStories(deps.bundledStoriesDir, deps.userStoriesDir, deps.savesDir);
+  }
+
+  function startNew(storyId: string, protagonistName?: string): { ok: true } | { ok: false; error: string } {
+    if (deps.isBasicMode()) {
+      return { ok: false, error: "Story mode needs a real brain (Claude Code, Antigravity, Grok Build, opencode, or Ollama)." };
+    }
+    const loaded = loadStory(storyId, deps.bundledStoriesDir, deps.userStoriesDir);
+    if (!loaded) return { ok: false, error: `Story "${storyId}" was not found.` };
+    resetProvider();
+    manifest = loaded.manifest;
+    state = createInitialStoryState(manifest, protagonistName);
+    writeSaveFile(deps.savesDir, manifest.id, "auto", state);
+    busy = true;
+    rawBuffer = "";
+    emitState();
+    const p = ensureProvider();
+    const opening = buildStoryTurnContext(manifest, state, true);
+    p.send(opening, handleProviderEvent);
+    return { ok: true };
+  }
+
+  function resume(storyId: string, slot = "auto"): { ok: true } | { ok: false; error: string } {
+    const loaded = loadStory(storyId, deps.bundledStoriesDir, deps.userStoriesDir);
+    if (!loaded) return { ok: false, error: `Story "${storyId}" was not found.` };
+    const saved = loadSaveFile(deps.savesDir, storyId, slot);
+    if (!saved) return { ok: false, error: `Save "${slot}" was not found for "${storyId}".` };
+    resetProvider();
+    manifest = loaded.manifest;
+    state = saved;
+    writeSaveFile(deps.savesDir, manifest.id, "auto", state);
+    emitState();
+    return { ok: true };
+  }
+
+  function send(playerText: string): { ok: true } | { ok: false; error: string } {
+    if (deps.isBasicMode()) {
+      return { ok: false, error: "Story mode needs a real brain (Claude Code, Antigravity, Grok Build, opencode, or Ollama)." };
+    }
+    if (!manifest || !state) return { ok: false, error: "No story is currently running." };
+    if (busy) return { ok: false, error: "Wait for the current scene to finish (or press Stop)." };
+    const trimmed = playerText.trim();
+    if (!trimmed) return { ok: false, error: "Type what you want to say or do." };
+    state.turns.push({
+      role: "player",
+      speaker: "protagonist",
+      speakerName: state.protagonistName,
+      emotion: "neutral",
+      text: trimmed,
+      beatId: state.beatId,
+      day: state.day,
+      timeOfDay: state.timeOfDay,
+      locationName: state.locationName,
+      timestamp: Date.now(),
+    });
+    writeSaveFile(deps.savesDir, manifest.id, "auto", state);
+    busy = true;
+    rawBuffer = "";
+    emitState();
+    const p = ensureProvider();
+    const ctx = buildStoryTurnContext(manifest, state, false);
+    p.send(`${ctx}\n\n${state.protagonistName}: ${trimmed}`, handleProviderEvent);
+    return { ok: true };
+  }
+
+  function stop(): void {
+    if (!busy || !provider) return;
+    provider.interrupt();
+    busy = false;
+    rawBuffer = "";
+    emitState();
+  }
+
+  function saveSlot(slot: string): { ok: true } | { ok: false; error: string } {
+    if (!manifest || !state) return { ok: false, error: "No active story to save." };
+    if (!isStoryId(slot) || slot === "auto") return { ok: false, error: "Invalid save slot name." };
+    writeSaveFile(deps.savesDir, manifest.id, slot, state);
+    emitState();
+    emitCatalog();
+    return { ok: true };
+  }
+
+  function deleteSlot(storyId: string, slot: string): boolean {
+    const ok = deleteSaveFile(deps.savesDir, storyId, slot);
+    emitState();
+    emitCatalog();
+    return ok;
+  }
+
+  function onBrainChanged(): void {
+    // Switching brains resets the isolated Story provider cleanly while keeping the current save state.
+    resetProvider();
+    emitState();
+  }
+
+  function statusSummary(): string {
+    if (!manifest || !state) return "No story is currently active. Switch to the Story tab to pick one.";
+    const aff = Object.entries(state.affection)
+      .map(([k, v]) => `${k}: ${v}`)
+      .join(", ");
+    const flags = state.flags.length ? state.flags.join(", ") : "none";
+    return `${manifest.title} — Day ${state.day} · ${state.timeOfDay} · ${state.locationName} (beat: ${state.beatId}). Protagonist: ${state.protagonistName}. Affection: ${aff}. Flags: ${flags}. Improv: ${state.improvTurns}/${manifest.maxImprovTurns}, Divergence: ${state.divergenceScore}/${manifest.divergenceThreshold}.`;
+  }
+
+  function close(): void {
+    resetProvider();
+  }
+
+  return {
+    getCatalog,
+    getClientState: toClientState,
+    startNew,
+    resume,
+    send,
+    stop,
+    saveSlot,
+    deleteSlot,
+    onBrainChanged,
+    statusSummary,
+    resolveBg: (storyId: string, bgId: string) => resolveStoryBgPath(storyId, bgId, deps.bundledStoriesDir, deps.userStoriesDir),
+    close,
+  };
+}

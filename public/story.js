@@ -1,0 +1,404 @@
+/**
+ * Visual-novel Story mode controller (`public/story.js`).
+ * Pure DOM text rendering (no HTML injection from model output).
+ */
+
+/** @param {string} id */
+const el = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
+
+/**
+ * Renders VN text safely: `*narration*` spans become italic `<em>` nodes; everything else is plain text.
+ * @param {HTMLElement} container
+ * @param {string} raw
+ */
+function renderVnText(container, raw) {
+  container.replaceChildren();
+  const lines = String(raw || "").split("\n");
+  for (let i = 0; i < lines.length; i++) {
+    const p = document.createElement("p");
+    const line = lines[i];
+    const parts = line.split(/(\*[^*]+\*)/g);
+    for (const part of parts) {
+      if (!part) continue;
+      if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+        const em = document.createElement("em");
+        em.textContent = part.slice(1, -1);
+        p.appendChild(em);
+      } else {
+        p.appendChild(document.createTextNode(part));
+      }
+    }
+    if (p.childNodes.length) container.appendChild(p);
+  }
+}
+
+/**
+ * @param {{
+ *   send: (msg: Record<string, unknown>) => void;
+ *   onExit: (target: "chat" | "work") => void;
+ * }} hooks
+ */
+export function createStoryUI(hooks) {
+  let active = false;
+  /** @type {any[]} */
+  let catalog = [];
+  /** @type {any | null} */
+  let state = null;
+  let showPortrait = true;
+  let streamingText = "";
+
+  const shell = el("story-shell");
+  const picker = el("story-picker");
+  const pickerList = el("story-picker-list");
+  const stage = el("story-stage");
+  const bgEl = el("story-bg");
+  const spritesEl = el("story-sprites");
+  const hudEl = el("story-hud");
+  const speakerEl = el("story-speaker");
+  const textEl = el("story-text");
+  const errorEl = el("story-error");
+  const protagWrap = el("story-protagonist");
+  const protagImg = /** @type {HTMLImageElement} */ (el("story-protagonist-img"));
+  const protagLabel = el("story-protagonist-name");
+  const form = /** @type {HTMLFormElement} */ (el("story-form"));
+  const input = /** @type {HTMLInputElement} */ (el("story-input"));
+  const sendBtn = /** @type {HTMLButtonElement} */ (el("story-send"));
+  const stopBtn = /** @type {HTMLButtonElement} */ (el("story-stop"));
+  const logDrawer = el("story-log-drawer");
+  const logList = el("story-log-list");
+  const slotsDrawer = el("story-slots-drawer");
+  const slotsList = el("story-slots-list");
+  const statusDrawer = el("story-status-drawer");
+  const statusBody = el("story-status-body");
+  const endingBanner = el("story-ending-banner");
+  const endingTitle = el("story-ending-title");
+  const handoffBanner = el("story-work-handoff");
+
+  function closeDrawers() {
+    logDrawer.hidden = true;
+    slotsDrawer.hidden = true;
+    statusDrawer.hidden = true;
+  }
+
+  function showError(msg) {
+    errorEl.textContent = msg || "";
+    errorEl.hidden = !msg;
+  }
+
+  function renderPicker() {
+    pickerList.replaceChildren();
+    if (!catalog.length) {
+      const empty = document.createElement("p");
+      empty.className = "story-empty";
+      empty.textContent = "No scenarios found in stories/ or data/stories/.";
+      pickerList.appendChild(empty);
+      return;
+    }
+    for (const item of catalog) {
+      const card = document.createElement("div");
+      card.className = "story-card";
+
+      const head = document.createElement("div");
+      head.className = "story-card-head";
+      const h3 = document.createElement("h3");
+      h3.textContent = item.title;
+      head.appendChild(h3);
+      if (item.subtitle) {
+        const sub = document.createElement("span");
+        sub.className = "story-card-sub";
+        sub.textContent = item.subtitle;
+        head.appendChild(sub);
+      }
+      card.appendChild(head);
+
+      const blurb = document.createElement("p");
+      blurb.className = "story-card-blurb";
+      blurb.textContent = item.blurb;
+      card.appendChild(blurb);
+
+      const castRow = document.createElement("div");
+      castRow.className = "story-card-cast";
+      castRow.textContent = `Cast: ${item.characters.map((c) => c.name).join(", ")}`;
+      card.appendChild(castRow);
+
+      const nameRow = document.createElement("label");
+      nameRow.className = "story-name-row";
+      nameRow.textContent = "Your name: ";
+      const nameInput = document.createElement("input");
+      nameInput.type = "text";
+      nameInput.maxLength = 24;
+      nameInput.value = item.autoSaveSummary?.protagonistName || item.defaultProtagonistName || "Ren";
+      nameInput.placeholder = item.defaultProtagonistName || "Ren";
+      nameRow.appendChild(nameInput);
+      card.appendChild(nameRow);
+
+      const actions = document.createElement("div");
+      actions.className = "story-card-actions";
+
+      if (item.hasAutoSave && item.autoSaveSummary) {
+        const cont = document.createElement("button");
+        cont.type = "button";
+        cont.className = "primary";
+        cont.textContent = `Continue (Day ${item.autoSaveSummary.day} · ${item.autoSaveSummary.timeOfDay})`;
+        cont.addEventListener("click", () => {
+          showError("");
+          picker.hidden = true;
+          stage.hidden = false;
+          hooks.send({ type: "story-resume", storyId: item.id, slot: "auto" });
+        });
+        actions.appendChild(cont);
+      }
+
+      const startBtn = document.createElement("button");
+      startBtn.type = "button";
+      startBtn.className = item.hasAutoSave ? "ghost" : "primary";
+      startBtn.textContent = item.hasAutoSave ? "New game" : "Start story";
+      startBtn.addEventListener("click", () => {
+        showError("");
+        picker.hidden = true;
+        stage.hidden = false;
+        hooks.send({ type: "story-start", storyId: item.id, protagonistName: nameInput.value.trim() || item.defaultProtagonistName });
+      });
+      actions.appendChild(startBtn);
+
+      card.appendChild(actions);
+      pickerList.appendChild(card);
+    }
+  }
+
+  function renderStage() {
+    if (!state) return;
+    hudEl.textContent = `Day ${state.day} · ${state.timeOfDay} · ${state.locationName}`;
+
+    // Background (falls back cleanly to transparent/theme backdrop when null)
+    if (state.bgUrl) {
+      bgEl.style.backgroundImage = `url("${state.bgUrl}")`;
+      bgEl.classList.add("has-bg");
+    } else {
+      bgEl.style.backgroundImage = "";
+      bgEl.classList.remove("has-bg");
+    }
+
+    // Character sprites (up to 2 on stage, dimming non-speaker)
+    spritesEl.replaceChildren();
+    const cast = Array.isArray(state.cast) ? state.cast : [];
+    for (const member of cast) {
+      const wrap = document.createElement("div");
+      wrap.className = `story-sprite slot-${member.slot}${member.speaking ? " speaking" : " dimmed"}`;
+      if (member.imageUrl) {
+        const img = document.createElement("img");
+        img.src = member.imageUrl;
+        img.alt = `${member.name} (${member.emotion})`;
+        wrap.appendChild(img);
+      } else {
+        const badge = document.createElement("div");
+        badge.className = "story-sprite-fallback";
+        badge.textContent = member.name;
+        wrap.appendChild(badge);
+      }
+      spritesEl.appendChild(wrap);
+    }
+
+    // Protagonist bust beside dialogue box (toggleable)
+    if (showPortrait && state.protagonistImageUrl) {
+      protagImg.src = state.protagonistImageUrl;
+      protagImg.alt = state.protagonistName;
+      protagLabel.textContent = state.protagonistName;
+      protagWrap.hidden = false;
+    } else {
+      protagWrap.hidden = true;
+    }
+
+    // Latest story dialogue or live streaming text
+    const lastStoryTurn = [...(state.turns || [])].reverse().find((t) => t.role === "story");
+    speakerEl.textContent = state.speakerName || "Narrator";
+    const display = state.busy && streamingText ? streamingText : lastStoryTurn ? lastStoryTurn.text : state.busy ? "Writing scene…" : "";
+    renderVnText(textEl, display);
+
+    // Input controls
+    input.disabled = Boolean(state.busy);
+    sendBtn.hidden = Boolean(state.busy);
+    stopBtn.hidden = !state.busy;
+
+    // Ending banner
+    if (state.ending) {
+      endingTitle.textContent = `Ending reached: ${state.ending.title}`;
+      endingBanner.hidden = false;
+    } else {
+      endingBanner.hidden = true;
+    }
+
+    // Far divergence -> suggest Work mode
+    handoffBanner.hidden = !state.suggestWorkMode;
+
+    // Log drawer contents
+    logList.replaceChildren();
+    for (const turn of state.turns || []) {
+      const row = document.createElement("div");
+      row.className = `story-log-row ${turn.role}`;
+      const who = document.createElement("div");
+      who.className = "story-log-who";
+      who.textContent = `${turn.speakerName} · Day ${turn.day} ${turn.timeOfDay}`;
+      const body = document.createElement("div");
+      body.className = "story-log-body";
+      renderVnText(body, turn.text);
+      row.append(who, body);
+      logList.appendChild(row);
+    }
+
+    // Save/Load slots drawer
+    slotsList.replaceChildren();
+    const slotIds = ["slot-1", "slot-2", "slot-3"];
+    for (const slotId of slotIds) {
+      const existing = (state.slots || []).find((s) => s.slot === slotId);
+      const row = document.createElement("div");
+      row.className = "story-slot-row";
+      const info = document.createElement("div");
+      info.className = "story-slot-info";
+      info.textContent = existing
+        ? `${existing.label}: ${existing.protagonistName} · Day ${existing.day} ${existing.timeOfDay} (${existing.locationName})`
+        : `${slotId.replace("slot-", "Slot ")}: empty`;
+      const btns = document.createElement("div");
+      btns.className = "story-slot-btns";
+      const saveB = document.createElement("button");
+      saveB.type = "button";
+      saveB.className = "ghost";
+      saveB.textContent = "Save";
+      saveB.addEventListener("click", () => hooks.send({ type: "story-save", slot: slotId }));
+      btns.appendChild(saveB);
+      if (existing) {
+        const loadB = document.createElement("button");
+        loadB.type = "button";
+        loadB.className = "primary";
+        loadB.textContent = "Load";
+        loadB.addEventListener("click", () => {
+          closeDrawers();
+          hooks.send({ type: "story-resume", storyId: state.storyId, slot: slotId });
+        });
+        btns.appendChild(loadB);
+      }
+      row.append(info, btns);
+      slotsList.appendChild(row);
+    }
+
+    // Status inspector
+    const affPairs = Object.entries(state.affection || {})
+      .map(([k, v]) => `${k}: ${v}`)
+      .join("  ·  ");
+    const flags = (state.flags || []).length ? state.flags.join(", ") : "(none)";
+    statusBody.textContent =
+      `Story: ${state.title} (${state.storyId})\n` +
+      `Beat: ${state.beatId}  |  Day ${state.day} · ${state.timeOfDay} · ${state.locationName}\n` +
+      `Protagonist: ${state.protagonistName}\n` +
+      `Affection: ${affPairs || "(none)"}\n` +
+      `Flags: ${flags}\n` +
+      `Improv turns on beat: ${state.improvTurns}/${state.maxImprovTurns}  |  Divergence: ${state.divergenceScore}/${state.divergenceThreshold}`;
+  }
+
+  // Wire buttons
+  el("story-exit-chat").addEventListener("click", () => hooks.onExit("chat"));
+  el("story-exit-work").addEventListener("click", () => hooks.onExit("work"));
+  el("story-open-picker").addEventListener("click", () => {
+    closeDrawers();
+    hooks.send({ type: "story-catalog" });
+    picker.hidden = false;
+    stage.hidden = true;
+  });
+  el("story-toggle-log").addEventListener("click", () => {
+    const next = logDrawer.hidden;
+    closeDrawers();
+    logDrawer.hidden = !next;
+  });
+  el("story-toggle-slots").addEventListener("click", () => {
+    const next = slotsDrawer.hidden;
+    closeDrawers();
+    slotsDrawer.hidden = !next;
+  });
+  el("story-toggle-status").addEventListener("click", () => {
+    const next = statusDrawer.hidden;
+    closeDrawers();
+    statusDrawer.hidden = !next;
+  });
+  el("story-toggle-portrait").addEventListener("click", () => {
+    showPortrait = !showPortrait;
+    el("story-toggle-portrait").setAttribute("aria-pressed", String(showPortrait));
+    renderStage();
+  });
+  el("story-log-close").addEventListener("click", () => (logDrawer.hidden = true));
+  el("story-slots-close").addEventListener("click", () => (slotsDrawer.hidden = true));
+  el("story-status-close").addEventListener("click", () => (statusDrawer.hidden = true));
+  el("story-ending-picker").addEventListener("click", () => {
+    picker.hidden = false;
+    stage.hidden = true;
+    hooks.send({ type: "story-catalog" });
+  });
+  el("story-handoff-btn").addEventListener("click", () => {
+    hooks.send({ type: "story-work-handoff" });
+    hooks.onExit("work");
+  });
+  el("story-handoff-dismiss").addEventListener("click", () => {
+    handoffBanner.hidden = true;
+  });
+
+  form.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = input.value.trim();
+    if (!text) return;
+    showError("");
+    input.value = "";
+    streamingText = "";
+    hooks.send({ type: "story-send", text });
+  });
+  stopBtn.addEventListener("click", () => hooks.send({ type: "story-stop" }));
+
+  return {
+    isActive: () => active,
+    enter() {
+      active = true;
+      shell.hidden = false;
+      closeDrawers();
+      showError("");
+      hooks.send({ type: "story-catalog" });
+      if (state) {
+        picker.hidden = true;
+        stage.hidden = false;
+        renderStage();
+      } else {
+        picker.hidden = false;
+        stage.hidden = true;
+      }
+    },
+    exit() {
+      active = false;
+      shell.hidden = true;
+      closeDrawers();
+    },
+    handleMessage(msg) {
+      if (msg.type === "story-catalog") {
+        catalog = Array.isArray(msg.stories) ? msg.stories : [];
+        renderPicker();
+        return true;
+      }
+      if (msg.type === "story-state") {
+        state = msg.state;
+        if (!state?.busy) streamingText = "";
+        if (active && state) {
+          picker.hidden = true;
+          stage.hidden = false;
+          renderStage();
+        }
+        return true;
+      }
+      if (msg.type === "story-delta") {
+        streamingText = String(msg.text || "");
+        if (active && state) renderVnText(textEl, streamingText);
+        return true;
+      }
+      if (msg.type === "story-error") {
+        showError(String(msg.message || "Story error"));
+        return true;
+      }
+      return false;
+    },
+  };
+}

@@ -49,6 +49,7 @@ import { createMemoryService } from "./memory-service.ts";
 import { createPersonaService } from "./persona-service.ts";
 import { createStudioService } from "./studio-service.ts";
 import { BROWSER_TOOLS, createBrowserService } from "./browser-service.ts";
+import { createStoryService } from "./story-service.ts";
 import { createNotes } from "./notes.ts";
 import { createQueueService } from "./queue-service.ts";
 import { createSkillsService } from "./skills-service.ts";
@@ -605,6 +606,42 @@ const remoteAsks = createRemoteAsks({ computerOnline: () => [...clients].some((c
 /** The id of the allowed phone behind a network socket (none for one that came in with the old link), so `/phone revoke` can close it. */
 const socketDevice = new WeakMap<WebSocket, string>();
 
+const story = createStoryService({
+  bundledStoriesDir: join(root, "stories"),
+  userStoriesDir: join(dataDir, "stories"),
+  savesDir: join(dataDir, "story-saves"),
+  bundledPacksDir: join(root, "packs"),
+  userPacksDir: join(dataDir, "frames"),
+  isBasicMode: () => basicMode,
+  broadcast: (msg) => broadcast(msg),
+  createProvider: (storyPersona) => {
+    const cfg: SessionConfig = {
+      ...sessionConfig(),
+      mode: "chat",
+      cwd: workspace,
+      permissionMode: "manual",
+      claudeSetup: false,
+      claudeSkills: false,
+      claudeChrome: false,
+      browserMcpConfig: null,
+      browserMcp: null,
+    };
+    if (settings.provider === "ollama") {
+      return new OllamaProvider({ host: ollamaHost, model: settings.ollamaModel ?? "", persona: () => storyPersona(cfg) });
+    }
+    if (settings.provider === "cursor") {
+      return new CursorProvider({ config: cfg, chatCwd: workspace, persona: storyPersona });
+    }
+    if (settings.provider === "opencode") {
+      return new OpenCodeProvider({ config: cfg, chatCwd: workspace, persona: storyPersona });
+    }
+    if (settings.provider === "antigravity") {
+      return new AntigravityProvider({ config: cfg, chatCwd: workspace, persona: storyPersona });
+    }
+    return new ClaudeCodeProvider({ config: cfg, chatCwd: workspace, persona: storyPersona });
+  },
+});
+
 const server = createServer(
   createRequestHandler({
     host,
@@ -622,6 +659,7 @@ const server = createServer(
       const body = await packInstaller.thumbnail(name);
       return body ? { body, mime: "image/webp" } : null;
     },
+    storyBg: (storyId, bgId) => story.resolveBg(storyId, bgId),
   }),
 );
 
@@ -1305,6 +1343,7 @@ function beginRestart(): void {
     provider.close();
     avatar.close();
     browser.close().catch(() => {});
+story.close();
     handOff({
       execPath: process.execPath,
       argv: process.argv,
@@ -1485,6 +1524,14 @@ const slashCommands: Record<
       }
       if (!browser.available) return say("The built-in browser is only available in the desktop app.");
       say(`Built-in browser is ${browser.enabled ? "on" : "off"} in work mode. Use /browser on | off | show | hide | forget`);
+    },
+  },
+  story: {
+    help: "visual-novel Story mode: /story status shows the current day, location, affection and flags",
+    run: ({ args, say }) => {
+      const sub = args.trim().toLowerCase();
+      if (sub === "status") return say(story.statusSummary());
+      say("Switch to the Story tab at the top to play or choose a scenario. Use /story status to inspect your current story progress.");
     },
   },
   persona: {
@@ -2140,6 +2187,33 @@ wss.on("connection", (ws) => {
         permissionMode = "manual";
         broadcast(modeInfo());
       }
+    } else if (msg.type === "story-catalog") {
+      ws.send(JSON.stringify({ type: "story-catalog", stories: story.getCatalog() }));
+      const active = story.getClientState();
+      if (active) ws.send(JSON.stringify({ type: "story-state", state: active }));
+    } else if (msg.type === "story-start" && typeof msg.storyId === "string") {
+      const res = story.startNew(msg.storyId, typeof msg.protagonistName === "string" ? msg.protagonistName : undefined);
+      if (!res.ok) ws.send(JSON.stringify({ type: "story-error", message: res.error }));
+    } else if (msg.type === "story-resume" && typeof msg.storyId === "string") {
+      const slot = typeof msg.slot === "string" && msg.slot ? msg.slot : "auto";
+      const res = story.resume(msg.storyId, slot);
+      if (!res.ok) ws.send(JSON.stringify({ type: "story-error", message: res.error }));
+    } else if (msg.type === "story-send" && typeof msg.text === "string") {
+      const res = story.send(msg.text);
+      if (!res.ok) ws.send(JSON.stringify({ type: "story-error", message: res.error }));
+    } else if (msg.type === "story-stop") {
+      story.stop();
+    } else if (msg.type === "story-save" && typeof msg.slot === "string") {
+      const res = story.saveSlot(msg.slot);
+      if (!res.ok) ws.send(JSON.stringify({ type: "story-error", message: res.error }));
+    } else if (msg.type === "story-delete-save" && typeof msg.storyId === "string" && typeof msg.slot === "string") {
+      story.deleteSlot(msg.storyId, msg.slot);
+    } else if (msg.type === "story-work-handoff") {
+      if (remote) return ws.send(JSON.stringify({ type: "notice", text: remoteRefusal }));
+      const userStories = join(dataDir, "stories");
+      await mkdir(userStories, { recursive: true });
+      await switchMode("work", userStories, (text) => ws.send(JSON.stringify({ type: "notice", text })));
+      ws.send(JSON.stringify({ type: "notice", text: "Switched to Work mode in data/stories/ — describe the custom scenario you want to design and she can help build its story.json." }));
     } else if (msg.type === "mode" && (msg.mode === "chat" || msg.mode === "work")) {
       // A phone may name the folder (it must exist; home and `/` are still refused). The system dialog stays on the computer (`pick-folder`).
       await switchMode(msg.mode, msg.projectDir, (text) => ws.send(JSON.stringify({ type: "notice", text })));
@@ -2238,6 +2312,7 @@ wss.on("connection", (ws) => {
         greetInstalled();
       }
       provider.configure(sessionConfig());
+      story.onBrainChanged();
       if (settings.provider === "ollama") await ollamaBrain.checkTools(); // waited for, so the page hears the new model's answer once, not "no tools" first
       if (provider instanceof CursorProvider || provider instanceof OpenCodeProvider || provider instanceof AntigravityProvider) {
         const label = provider instanceof CursorProvider ? "Grok Build (previously Cursor)" : provider instanceof OpenCodeProvider ? "opencode" : "Antigravity";
@@ -2436,6 +2511,7 @@ const shutdown = () => {
   provider.close();
   avatar.close();
   browser.close().catch(() => {});
+story.close();
   process.exit(0);
 };
 process.on("SIGINT", shutdown);
