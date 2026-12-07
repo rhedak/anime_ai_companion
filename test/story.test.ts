@@ -19,7 +19,11 @@ import {
   writeSaveFile,
 } from "../src/story.ts";
 
+import { createStoryService } from "../src/story-service.ts";
+import type { Provider, ProviderEvent } from "../src/providers/types.ts";
+
 const BUNDLED_STORIES = fileURLToPath(new URL("../stories", import.meta.url));
+const BUNDLED_PACKS = fileURLToPath(new URL("../packs", import.meta.url));
 
 describe("story engine", () => {
   it("loads the bundled Minazuki 3-day university-town scenario with valid beats and branches", () => {
@@ -121,6 +125,98 @@ describe("story engine", () => {
       assert.equal(deleteSaveFile(savesDir, "university-town", "slot-1"), true);
       assert.equal(listSaveSlots(savesDir, "university-town").length, 0);
     } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("drives a full isolated Story session through createStoryService with streaming, placeholders, and save/load", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "anaico-story-svc-"));
+    const userStories = path.join(tmp, "stories");
+    const savesDir = path.join(tmp, "saves");
+    const userPacks = path.join(tmp, "frames");
+    const events: Array<Record<string, unknown>> = [];
+    const replies = [
+      '*Crisp autumn air greets you at the station.*\n"Welcome to Minazuki!"\n[story beat=day1_station speaker=risa emotion=shy]',
+      '*Ginkgo leaves drift along the avenue.*\n"So you transferred from Tokyo," Franzi says.\n[story beat=day1_campus speaker=franzi emotion=neutral franzi=+1 flag=met_franzi]',
+      '*You wander off the main road.*\n[story speaker=narrator bg=none improv=true diverge=true]',
+    ];
+    let replyIdx = 0;
+    let closedCount = 0;
+
+    const fakeProvider = (): Provider => ({
+      name: "fake",
+      canUseTools: false,
+      busy: false,
+      sessionId: null,
+      configure() {},
+      send(_text: string, onEvent: (ev: ProviderEvent) => void) {
+        const full = replies[replyIdx++] ?? "";
+        onEvent({ type: "delta", text: full.slice(0, Math.floor(full.length / 2)) });
+        onEvent({ type: "delta", text: full.slice(Math.floor(full.length / 2)) });
+        onEvent({ type: "done" });
+      },
+      interrupt() {
+        return false;
+      },
+      respondPermission() {},
+      reset() {},
+      close() {
+        closedCount++;
+      },
+    });
+
+    const svc = createStoryService({
+      bundledStoriesDir: BUNDLED_STORIES,
+      userStoriesDir: userStories,
+      savesDir,
+      bundledPacksDir: BUNDLED_PACKS,
+      userPacksDir: userPacks,
+      isBasicMode: () => false,
+      broadcast: (msg) => events.push(msg),
+      createProvider: () => fakeProvider(),
+    });
+
+    try {
+      const start = svc.startNew("university-town", "Kaito");
+      assert.equal(start.ok, true);
+      let st = svc.getClientState()!;
+      assert.equal(st.protagonistName, "Kaito");
+      assert.equal(st.beatId, "day1_station");
+      assert.equal(st.bgUrl, null);
+      assert.ok(st.bgPlaceholder && st.bgPlaceholder.includes("linear-gradient"), "uses atmospheric placeholder gradient");
+      assert.ok(st.cast[0].imageUrl?.includes("/pack-frame/risa-dress/"), "resolves bundled Risa sprite");
+      assert.equal(st.turns.length, 1);
+
+      // Save to slot-1 before advancing
+      assert.equal(svc.saveSlot("slot-1").ok, true);
+
+      // Advance to Day 1 Campus (both Risa and Franzi on stage)
+      assert.equal(svc.send("Let's walk up to campus.").ok, true);
+      st = svc.getClientState()!;
+      assert.equal(st.beatId, "day1_campus");
+      assert.equal(st.cast.length, 2);
+      assert.equal(st.affection.franzi, 1);
+      assert.equal(st.cast.find((c) => c.id === "franzi")?.speaking, true);
+      assert.equal(st.cast.find((c) => c.id === "risa")?.speaking, false);
+
+      // Improvise with bg=none and diverge=true
+      assert.equal(svc.send("I'm taking a train to Hokkaido instead.").ok, true);
+      st = svc.getClientState()!;
+      assert.equal(st.bgUrl, null);
+      assert.equal(st.bgPlaceholder, null, "bg=none falls back to transparent default");
+      assert.equal(st.suggestWorkMode, true);
+      assert.match(svc.statusSummary(), /Kaito/);
+
+      // Load slot-1 restores Day 1 Station cleanly
+      assert.equal(svc.resume("university-town", "slot-1").ok, true);
+      st = svc.getClientState()!;
+      assert.equal(st.beatId, "day1_station");
+      assert.equal(st.suggestWorkMode, false);
+
+      svc.onBrainChanged();
+      assert.ok(closedCount >= 1);
+    } finally {
+      svc.close();
       fs.rmSync(tmp, { recursive: true, force: true });
     }
   });

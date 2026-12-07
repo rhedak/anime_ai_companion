@@ -39,13 +39,41 @@
   ],
   "relationship": "Risa and Franzi are warm, slightly asymmetrical acquaintances. Franzi occasionally slips into Risa's quiet archive clubroom for old 1970s town maps and tea to escape lab pressure, and Risa admires Franzi from half a step away. Neither is ever a villain; both have real human stakes in the Day 3 Showcase.",
   "locations": {
-    "station-plaza": { "name": "Minazuki Station Plaza", "bg": "station-plaza" },
-    "campus-avenue": { "name": "Minazuki Campus Avenue", "bg": "campus-avenue" },
-    "flagship-lab": { "name": "Flagship Research Lab", "bg": "flagship-lab" },
-    "riverside": { "name": "Minazuki Riverside", "bg": "riverside-sunset" },
-    "town-street": { "name": "Old Shopping Street", "bg": "riverside-sunset" },
-    "archive-room": { "name": "Local Archive Clubroom", "bg": "archive-room" },
-    "hillside-overlook": { "name": "Hillside Overlook", "bg": "hillside-overlook" }
+    "station-plaza": {
+      "name": "Minazuki Station Plaza",
+      "bg": "station-plaza",
+      "placeholderGradient": "linear-gradient(160deg, #2b4560 0%, #5b7c8d 42%, #c99a5b 85%, #3d2e24 100%)"
+    },
+    "campus-avenue": {
+      "name": "Minazuki Campus Avenue",
+      "bg": "campus-avenue",
+      "placeholderGradient": "linear-gradient(155deg, #2f4858 0%, #8c6d2f 46%, #d9a441 78%, #3c2f1d 100%)"
+    },
+    "flagship-lab": {
+      "name": "Flagship Research Lab",
+      "bg": "flagship-lab",
+      "placeholderGradient": "linear-gradient(160deg, #1b263b 0%, #2d3e57 48%, #8f5b3c 86%, #1f1b24 100%)"
+    },
+    "riverside": {
+      "name": "Minazuki Riverside",
+      "bg": "riverside-sunset",
+      "placeholderGradient": "linear-gradient(165deg, #2c2447 0%, #8a4450 40%, #df8244 76%, #2c1e24 100%)"
+    },
+    "town-street": {
+      "name": "Old Shopping Street",
+      "bg": "riverside-sunset",
+      "placeholderGradient": "linear-gradient(165deg, #242138 0%, #6b3c46 46%, #c87b44 82%, #24191e 100%)"
+    },
+    "archive-room": {
+      "name": "Local Archive Clubroom",
+      "bg": "archive-room",
+      "placeholderGradient": "linear-gradient(155deg, #3a2d24 0%, #6e5239 48%, #b0885a 84%, #2a201a 100%)"
+    },
+    "hillside-overlook": {
+      "name": "Hillside Overlook",
+      "bg": "hillside-overlook",
+      "placeholderGradient": "linear-gradient(165deg, #1f1a38 0%, #5c2c4a 38%, #c2593f 74%, #261822 100%)"
+    }
   },
   "startBeat": "day1_station",
   "maxImprovTurns": 3,

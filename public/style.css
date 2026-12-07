@@ -508,9 +508,9 @@ body.in-story main > .panel { display: none; }
 .story-bg { position: absolute; inset: 0; background-size: cover; background-position: center; transition: opacity 0.45s ease; opacity: 0; pointer-events: none; }
 .story-bg.has-bg { opacity: 1; }
 .story-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(10, 12, 18, 0.78) 0%, rgba(10, 12, 18, 0.15) 48%, rgba(10, 12, 18, 0.08) 100%); }
-.story-sprites { position: absolute; inset: 0 4% 150px; display: flex; align-items: flex-end; justify-content: center; gap: 6%; pointer-events: none; z-index: 1; }
+.story-sprites { position: absolute; inset: 16px 4% 150px; display: flex; align-items: flex-end; justify-content: center; gap: 6%; pointer-events: none; z-index: 1; }
 .story-sprite { max-height: 100%; display: flex; align-items: flex-end; justify-content: center; transition: opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease; }
-.story-sprite img { max-height: min(76vh, 680px); max-width: 44vw; object-fit: contain; display: block; filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.45)); }
+.story-sprite img { max-height: min(72vh, 640px); max-width: 44vw; object-fit: contain; display: block; filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.45)); }
 .story-sprite.speaking { opacity: 1; transform: translateY(-4px) scale(1.02); }
 .story-sprite.dimmed { opacity: 0.72; filter: brightness(0.75); }
 .story-sprite-fallback { padding: 14px 22px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line); font-weight: 600; }
@@ -521,6 +521,8 @@ body.in-story main > .panel { display: none; }
 .story-dock { position: relative; z-index: 2; margin: 0 auto 18px; width: calc(100% - 32px); max-width: 960px; display: flex; align-items: flex-end; gap: 14px; }
 .story-protagonist { flex: none; width: 112px; display: flex; flex-direction: column; align-items: center; gap: 4px; background: rgba(16, 19, 28, 0.86); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 6px; backdrop-filter: blur(10px); }
 .story-protagonist img { width: 100%; height: 112px; object-fit: cover; object-position: top; border-radius: var(--radius-md); }
+.story-protagonist-placeholder { width: 100%; height: 112px; border-radius: var(--radius-md); background: linear-gradient(155deg, rgba(84, 114, 152, 0.35), rgba(36, 44, 62, 0.72)); display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.story-protagonist-placeholder[hidden], .story-protagonist img[hidden] { display: none; }
 .story-protagonist-name { font-size: 11px; color: var(--muted); }
 .story-dialogue { flex: 1; min-width: 0; background: rgba(16, 19, 28, 0.88); border: 1px solid var(--line); border-radius: var(--radius-lg); padding: 14px 18px; backdrop-filter: blur(12px); display: flex; flex-direction: column; gap: 10px; }
 .story-speaker { font-weight: 600; font-size: 14px; color: var(--accent); letter-spacing: 0.02em; }

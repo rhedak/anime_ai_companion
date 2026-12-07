@@ -59,6 +59,7 @@ export function createStoryUI(hooks) {
   const errorEl = el("story-error");
   const protagWrap = el("story-protagonist");
   const protagImg = /** @type {HTMLImageElement} */ (el("story-protagonist-img"));
+  const protagPlaceholder = el("story-protagonist-placeholder");
   const protagLabel = el("story-protagonist-name");
   const form = /** @type {HTMLFormElement} */ (el("story-form"));
   const input = /** @type {HTMLInputElement} */ (el("story-input"));
@@ -170,9 +171,12 @@ export function createStoryUI(hooks) {
     if (!state) return;
     hudEl.textContent = `Day ${state.day} · ${state.timeOfDay} · ${state.locationName}`;
 
-    // Background (falls back cleanly to transparent/theme backdrop when null)
+    // Background (real image -> location placeholder gradient -> transparent default on bg=none)
     if (state.bgUrl) {
       bgEl.style.backgroundImage = `url("${state.bgUrl}")`;
+      bgEl.classList.add("has-bg");
+    } else if (state.bgPlaceholder) {
+      bgEl.style.backgroundImage = state.bgPlaceholder;
       bgEl.classList.add("has-bg");
     } else {
       bgEl.style.backgroundImage = "";
@@ -199,11 +203,18 @@ export function createStoryUI(hooks) {
       spritesEl.appendChild(wrap);
     }
 
-    // Protagonist bust beside dialogue box (toggleable)
-    if (showPortrait && state.protagonistImageUrl) {
-      protagImg.src = state.protagonistImageUrl;
-      protagImg.alt = state.protagonistName;
+    // Protagonist bust beside dialogue box (toggleable; uses clean silhouette placeholder when pack is not installed)
+    if (showPortrait) {
       protagLabel.textContent = state.protagonistName;
+      if (state.protagonistImageUrl) {
+        protagImg.src = state.protagonistImageUrl;
+        protagImg.alt = state.protagonistName;
+        protagImg.hidden = false;
+        protagPlaceholder.hidden = true;
+      } else {
+        protagImg.hidden = true;
+        protagPlaceholder.hidden = false;
+      }
       protagWrap.hidden = false;
     } else {
       protagWrap.hidden = true;
@@ -276,6 +287,14 @@ export function createStoryUI(hooks) {
           hooks.send({ type: "story-resume", storyId: state.storyId, slot: slotId });
         });
         btns.appendChild(loadB);
+        const delB = document.createElement("button");
+        delB.type = "button";
+        delB.className = "ghost";
+        delB.textContent = "Delete";
+        delB.addEventListener("click", () => {
+          hooks.send({ type: "story-delete-save", storyId: state.storyId, slot: slotId });
+        });
+        btns.appendChild(delB);
       }
       row.append(info, btns);
       slotsList.appendChild(row);
@@ -350,6 +369,9 @@ export function createStoryUI(hooks) {
     hooks.send({ type: "story-send", text });
   });
   stopBtn.addEventListener("click", () => hooks.send({ type: "story-stop" }));
+  document.addEventListener("keydown", (e) => {
+    if (active && e.key === "Escape") closeDrawers();
+  });
 
   return {
     isActive: () => active,
@@ -380,12 +402,14 @@ export function createStoryUI(hooks) {
         return true;
       }
       if (msg.type === "story-state") {
+        const wasBusy = Boolean(state?.busy);
         state = msg.state;
         if (!state?.busy) streamingText = "";
         if (active && state) {
           picker.hidden = true;
           stage.hidden = false;
           renderStage();
+          if (wasBusy && !state.busy) input.focus();
         }
         return true;
       }

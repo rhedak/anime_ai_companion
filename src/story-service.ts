@@ -55,6 +55,7 @@ export interface StoryClientState {
   timeOfDay: string;
   locationName: string;
   bgUrl: string | null;
+  bgPlaceholder: string | null;
   cast: StorySpriteView[];
   speaker: string;
   speakerName: string;
@@ -111,6 +112,8 @@ export function createStoryService(deps: StoryServiceDeps) {
     if (!manifest || !state) return null;
     const bgPath = state.bg ? resolveStoryBgPath(manifest.id, state.bg, deps.bundledStoriesDir, deps.userStoriesDir) : null;
     const bgUrl = bgPath && state.bg ? `/story-bg/${encodeURIComponent(manifest.id)}/${encodeURIComponent(state.bg)}` : null;
+    const loc = manifest.locations[state.locationId];
+    const bgPlaceholder = !bgUrl && state.bg ? (loc?.placeholderGradient ?? null) : null;
     const cast: StorySpriteView[] = state.cast.map((m) => {
       const char = manifest!.characters.find((c) => c.id === m.id);
       const pack = char?.pack ?? "";
@@ -140,6 +143,7 @@ export function createStoryService(deps: StoryServiceDeps) {
       timeOfDay: state.timeOfDay,
       locationName: state.locationName,
       bgUrl,
+      bgPlaceholder,
       cast,
       speaker: state.speaker,
       speakerName: state.speakerName,

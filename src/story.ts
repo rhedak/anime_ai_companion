@@ -64,7 +64,7 @@ export interface StoryManifest {
   };
   characters: StoryCharacter[];
   relationship: string;
-  locations: Record<string, { name: string; bg?: string }>;
+  locations: Record<string, { name: string; bg?: string; placeholderGradient?: string }>;
   startBeat: string;
   maxImprovTurns: number;
   divergenceThreshold: number;
