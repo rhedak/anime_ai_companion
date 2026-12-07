@@ -7,7 +7,7 @@
 const el = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 /**
- * Renders VN text safely: `*narration*` spans become italic `<em>` nodes; everything else is plain text.
+ * Renders VN text safely: `**bold**` becomes `<strong>`, `*narration*` becomes italic `<em>`; everything else is plain text.
  * @param {HTMLElement} container
  * @param {string} raw
  */
@@ -17,10 +17,14 @@ function renderVnText(container, raw) {
   for (let i = 0; i < lines.length; i++) {
     const p = document.createElement("p");
     const line = lines[i];
-    const parts = line.split(/(\*[^*]+\*)/g);
+    const parts = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
     for (const part of parts) {
       if (!part) continue;
-      if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+      if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+        const strong = document.createElement("strong");
+        strong.textContent = part.slice(2, -2);
+        p.appendChild(strong);
+      } else if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
         const em = document.createElement("em");
         em.textContent = part.slice(1, -1);
         p.appendChild(em);

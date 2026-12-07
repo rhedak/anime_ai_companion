@@ -438,7 +438,7 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
     `End every single reply with ONE hidden tag on its own final line (never mention the tag in prose):`,
     `[story beat=<beatId> speaker=<risa|franzi|narrator> emotion=<neutral|happy|shy|surprised|sad|angry|thinking> risa=<+0|+1|+2|-1> franzi=<+0|+1|+2|-1> flag=<optional_flag> improv=<true|false> diverge=<true|false>]`,
     `- Only include keys that apply (e.g. \`[story beat=day1_campus speaker=risa emotion=happy risa=+1]\`).`,
-    `- If the player's free-text input maps to one of the current beat's planned branches, advance \`beat=<nextBeat>\` and apply its affection/flags.`,
+    `- If the player's free-text input maps to one of the current beat's planned branches, advance \`beat=<nextBeat>\` and apply its affection/flags. When advancing to a new beat, narrate the arrival into that new location/scene in the same reply so the stage sprites and location header match the text on screen.`,
     `- If the player goes off-script, improvise warmly in character for up to ${manifest.maxImprovTurns} turns with \`improv=true\` (keeping the current beat ID, or setting \`bg=none\` if they go somewhere unmapped), then steer naturally back to the next time-of-day anchor.`,
     `- If the player persistently rejects the main scenario or pushes far off-rail, set \`diverge=true\` and gently mention in a brief out-of-character closing note that they can switch to **Work mode** to design their own custom scenario in \`data/stories/\`.`,
     `- When an ending beat concludes, include \`ending=<endingId>\` in the tag.`,
