@@ -57,10 +57,15 @@ export function createStoryUI(hooks) {
   const pickerList = el("story-picker-list");
   const stage = el("story-stage");
   const bgEl = el("story-bg");
+  const cgWrap = el("story-cg");
+  const cgImg = /** @type {HTMLImageElement} */ (el("story-cg-img"));
   const spritesEl = el("story-sprites");
   const hudEl = el("story-hud");
   const textEl = el("story-text");
   const errorEl = el("story-error");
+  const creditsEl = el("story-credits");
+  const creditsBg = /** @type {HTMLImageElement} */ (el("story-credits-bg"));
+  const creditsTrack = el("story-credits-track");
   const protagWrap = el("story-protagonist");
   const protagImg = /** @type {HTMLImageElement} */ (el("story-protagonist-img"));
   const protagPlaceholder = el("story-protagonist-placeholder");
@@ -79,16 +84,162 @@ export function createStoryUI(hooks) {
   const endingTitle = el("story-ending-title");
   const handoffBanner = el("story-work-handoff");
 
+  /** Timers for sprite idle blinking, idle expression shifts, talking mouth frames, and typewriter reveal. */
+  /** @type {number[]} */
+  let animTimers = [];
+  /** @type {number | null} */
+  let typeTimer = null;
+  let isTyping = false;
+  let lastAnimatedTurnKey = "";
+  /** @type {Array<{ img: HTMLImageElement; baseUrl: string; blinkUrl: string | null; talkUrls: string[]; altUrl: string | null; speaking: boolean }>} */
+  let activeSprites = [];
+
+  function stopAnimations() {
+    for (const t of animTimers) clearTimeout(t);
+    animTimers = [];
+    activeSprites = [];
+  }
+
+  function stopTypewriter() {
+    if (typeTimer !== null) {
+      clearInterval(typeTimer);
+      typeTimer = null;
+    }
+    isTyping = false;
+  }
+
+  function startSpriteAnimations() {
+    for (const sp of activeSprites) {
+      // Preload alternate frames so swaps are instant with zero flicker.
+      for (const u of [sp.blinkUrl, sp.altUrl, ...sp.talkUrls]) {
+        if (!u) continue;
+        const pre = new Image();
+        pre.src = u;
+      }
+
+      // Natural blinking loop
+      if (sp.blinkUrl) {
+        const scheduleBlink = () => {
+          const delay = 2600 + Math.random() * 3200;
+          const t1 = window.setTimeout(() => {
+            if (!active || inPicker) return;
+            if (!isTyping || !sp.speaking) {
+              const prev = sp.img.getAttribute("src") || sp.baseUrl;
+              sp.img.src = sp.blinkUrl;
+              const t2 = window.setTimeout(() => {
+                if (active && !inPicker && (!isTyping || !sp.speaking)) sp.img.src = prev;
+                scheduleBlink();
+              }, 130);
+              animTimers.push(t2);
+            } else {
+              scheduleBlink();
+            }
+          }, delay);
+          animTimers.push(t1);
+        };
+        scheduleBlink();
+      }
+
+      // Occasional subtle idle glance (regular <-> thinking)
+      if (sp.altUrl) {
+        const scheduleGlance = () => {
+          const delay = 6500 + Math.random() * 6500;
+          const t1 = window.setTimeout(() => {
+            if (!active || inPicker) return;
+            if (!isTyping) {
+              sp.img.src = sp.altUrl;
+              const t2 = window.setTimeout(() => {
+                if (active && !inPicker && !isTyping) sp.img.src = sp.baseUrl;
+                scheduleGlance();
+              }, 1900 + Math.random() * 1000);
+              animTimers.push(t2);
+            } else {
+              scheduleGlance();
+            }
+          }, delay);
+          animTimers.push(t1);
+        };
+        scheduleGlance();
+      }
+
+      // Talking mouth frames while typewriter is revealing the active speaker's text
+      if (sp.speaking && sp.talkUrls.length) {
+        let talkIdx = 0;
+        const tickTalk = () => {
+          const t = window.setTimeout(() => {
+            if (!active || inPicker) return;
+            if (isTyping || state?.busy) {
+              const pool = [sp.baseUrl, ...sp.talkUrls];
+              talkIdx = (talkIdx + 1) % pool.length;
+              sp.img.src = pool[talkIdx];
+            } else if (sp.talkUrls.includes(sp.img.getAttribute("src") || "")) {
+              sp.img.src = sp.baseUrl;
+            }
+            tickTalk();
+          }, 135);
+          animTimers.push(t);
+        };
+        tickTalk();
+      }
+    }
+  }
+
+  function openCredits() {
+    if (!state?.ending) return;
+    creditsBg.src = state.endingImageUrl || state.bgUrl || "";
+    creditsBg.hidden = !(state.endingImageUrl || state.bgUrl);
+    creditsTrack.replaceChildren();
+    const blocks = [
+      { h2: state.ending.title },
+      { h4: "Scenario", p: state.title },
+      { h4: "Starring", p: `${state.protagonistName}  ·  Risa  ·  Franzi` },
+      { h4: "Setting", p: "Minazuki Town & Minazuki University" },
+      { h4: "Powered by", p: "Anime AI Companion" },
+      { p: "Thank you for playing." },
+    ];
+    for (const b of blocks) {
+      const box = document.createElement("div");
+      if (b.h2) {
+        const h2 = document.createElement("h2");
+        h2.textContent = b.h2;
+        box.appendChild(h2);
+      }
+      if (b.h4) {
+        const h4 = document.createElement("h4");
+        h4.textContent = b.h4;
+        box.appendChild(h4);
+      }
+      if (b.p) {
+        const p = document.createElement("p");
+        p.textContent = b.p;
+        box.appendChild(p);
+      }
+      creditsTrack.appendChild(box);
+    }
+    // Restart CSS scroll animation cleanly each time credits open
+    creditsTrack.style.animation = "none";
+    void creditsTrack.offsetHeight;
+    creditsTrack.style.animation = "";
+    creditsEl.hidden = false;
+  }
+
   function closeDrawers() {
     slotsDrawer.hidden = true;
     statusDrawer.hidden = true;
+    creditsEl.hidden = true;
   }
 
-  function renderStoryFeed(liveDelta = "") {
+  function renderStoryFeed(liveDelta = "", animateLatest = false) {
+    stopTypewriter();
     textEl.replaceChildren();
     const turns = Array.isArray(state?.turns) ? state.turns : [];
     let lastScene = "";
-    for (const turn of turns) {
+    /** @type {HTMLElement | null} */
+    let lastBodyEl = null;
+    let lastFullText = "";
+
+    for (let i = 0; i < turns.length; i++) {
+      const turn = turns[i];
       const sceneKey = `Day ${turn.day} · ${turn.timeOfDay} · ${turn.locationName}`;
       if (sceneKey !== lastScene) {
         const div = document.createElement("div");
@@ -104,7 +255,14 @@ export function createStoryUI(hooks) {
       who.textContent = turn.speakerName || (turn.role === "player" ? state.protagonistName : "Narrator");
       const body = document.createElement("div");
       body.className = "story-entry-body";
-      renderVnText(body, turn.text);
+      const isLatestStory = animateLatest && i === turns.length - 1 && turn.role === "story" && !state?.busy;
+      if (isLatestStory) {
+        lastBodyEl = body;
+        lastFullText = turn.text;
+        renderVnText(body, "");
+      } else {
+        renderVnText(body, turn.text);
+      }
       entry.append(who, body);
       textEl.appendChild(entry);
     }
@@ -121,6 +279,29 @@ export function createStoryUI(hooks) {
       textEl.appendChild(entry);
     }
     textEl.scrollTop = textEl.scrollHeight;
+
+    // Smooth typewriter reveal for newly arrived story turns (click feed to finish immediately)
+    if (lastBodyEl && lastFullText) {
+      let pos = 0;
+      const step = 3;
+      isTyping = true;
+      const finishNow = () => {
+        if (!isTyping) return;
+        stopTypewriter();
+        renderVnText(lastBodyEl, lastFullText);
+        textEl.scrollTop = textEl.scrollHeight;
+      };
+      textEl.addEventListener("click", finishNow, { once: true });
+      typeTimer = window.setInterval(() => {
+        pos = Math.min(lastFullText.length, pos + step);
+        renderVnText(lastBodyEl, lastFullText.slice(0, pos));
+        textEl.scrollTop = textEl.scrollHeight;
+        if (pos >= lastFullText.length) {
+          stopTypewriter();
+          textEl.removeEventListener("click", finishNow);
+        }
+      }, 22);
+    }
   }
 
   function showError(msg) {
@@ -227,24 +408,43 @@ export function createStoryUI(hooks) {
       bgEl.classList.remove("has-bg");
     }
 
-    // Character sprites (up to 2 on stage, dimming non-speaker)
-    spritesEl.replaceChildren();
-    const cast = Array.isArray(state.cast) ? state.cast : [];
-    for (const member of cast) {
-      const wrap = document.createElement("div");
-      wrap.className = `story-sprite slot-${member.slot}${member.speaking ? " speaking" : " dimmed"}`;
-      if (member.imageUrl) {
-        const img = document.createElement("img");
-        img.src = member.imageUrl;
-        img.alt = `${member.name} (${member.emotion})`;
-        wrap.appendChild(img);
-      } else {
-        const badge = document.createElement("div");
-        badge.className = "story-sprite-fallback";
-        badge.textContent = member.name;
-        wrap.appendChild(badge);
+    // Ending CG replaces sprites on the left stage when an ending key illustration is available
+    stopAnimations();
+    if (state.ending && state.endingImageUrl) {
+      cgImg.src = state.endingImageUrl;
+      cgImg.alt = state.ending.title || "Ending illustration";
+      cgWrap.hidden = false;
+      spritesEl.hidden = true;
+    } else {
+      cgWrap.hidden = true;
+      spritesEl.hidden = false;
+      spritesEl.replaceChildren();
+      const cast = Array.isArray(state.cast) ? state.cast : [];
+      for (const member of cast) {
+        const wrap = document.createElement("div");
+        wrap.className = `story-sprite slot-${member.slot}${member.speaking ? " speaking" : " dimmed"}`;
+        if (member.imageUrl) {
+          const img = document.createElement("img");
+          img.src = member.imageUrl;
+          img.alt = `${member.name} (${member.emotion})`;
+          wrap.appendChild(img);
+          activeSprites.push({
+            img,
+            baseUrl: member.imageUrl,
+            blinkUrl: member.blinkUrl || null,
+            talkUrls: Array.isArray(member.talkUrls) ? member.talkUrls : [],
+            altUrl: member.altUrl || null,
+            speaking: Boolean(member.speaking),
+          });
+        } else {
+          const badge = document.createElement("div");
+          badge.className = "story-sprite-fallback";
+          badge.textContent = member.name;
+          wrap.appendChild(badge);
+        }
+        spritesEl.appendChild(wrap);
       }
-      spritesEl.appendChild(wrap);
+      startSpriteAnimations();
     }
 
     // Protagonist bust beside dialogue box (toggleable; uses clean silhouette placeholder when pack is not installed)
@@ -264,8 +464,13 @@ export function createStoryUI(hooks) {
       protagWrap.hidden = true;
     }
 
-    // Scrollable story feed (all turns so far + live streaming turn)
-    renderStoryFeed(streamingText);
+    // Scrollable story feed (typewriter reveal when a fresh story turn arrives)
+    const turns = Array.isArray(state.turns) ? state.turns : [];
+    const lastTurn = turns[turns.length - 1];
+    const turnKey = lastTurn ? `${state.storyId}:${turns.length}:${lastTurn.timestamp}` : "";
+    const shouldAnimate = Boolean(lastTurn && lastTurn.role === "story" && !state.busy && turnKey !== lastAnimatedTurnKey);
+    if (turnKey) lastAnimatedTurnKey = turnKey;
+    renderStoryFeed(streamingText, shouldAnimate);
 
     // Input controls: classic clickable choices in the offline browser demo, free-form text in the full app
     if (state.demoMode) {
@@ -405,6 +610,19 @@ export function createStoryUI(hooks) {
   el("story-status-close").addEventListener("click", () => (statusDrawer.hidden = true));
   el("story-ending-picker").addEventListener("click", () => {
     closeDrawers();
+    stopAnimations();
+    stopTypewriter();
+    inPicker = true;
+    picker.hidden = false;
+    stage.hidden = true;
+    hooks.send({ type: "story-catalog" });
+  });
+  el("story-credits-open").addEventListener("click", () => openCredits());
+  el("story-credits-close").addEventListener("click", () => (creditsEl.hidden = true));
+  el("story-credits-picker").addEventListener("click", () => {
+    closeDrawers();
+    stopAnimations();
+    stopTypewriter();
     inPicker = true;
     picker.hidden = false;
     stage.hidden = true;
@@ -452,6 +670,8 @@ export function createStoryUI(hooks) {
     },
     exit() {
       active = false;
+      stopAnimations();
+      stopTypewriter();
       shell.hidden = true;
       closeDrawers();
     },

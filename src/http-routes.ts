@@ -38,6 +38,8 @@ export interface HttpDeps {
   storyBg?(storyId: string, bgId: string): string | null;
   /** Resolves a Story mode bundled protagonist portrait image path, or null when not present. */
   storyProtagonist?(storyId: string): string | null;
+  /** Resolves a Story mode ending key illustration (CG) image path, or null when not present. */
+  storyEnding?(storyId: string, endingId: string): string | null;
 }
 
 /** The full pack studio's own page and script (docs/pack-studio.md): this computer only. */
@@ -209,6 +211,22 @@ export function createRequestHandler(deps: HttpDeps): (req: IncomingMessage, res
         [storyId, bgId] = [decodeURIComponent(storyBg[1]), decodeURIComponent(storyBg[2])];
       } catch {}
       const resolved = deps.storyBg?.(storyId, bgId) ?? null;
+      const body = resolved ? await readFile(resolved).catch(() => null) : null;
+      if (!resolved || !body) {
+        res.writeHead(404).end("Not found");
+        return;
+      }
+      res.writeHead(200, { "content-type": frameMime(resolved), "cache-control": "no-cache", ...headers });
+      res.end(body);
+      return;
+    }
+    const storyEnd = /^\/story-ending\/([^/]+)\/([^/]+)$/.exec(path);
+    if (storyEnd) {
+      let storyId = "", endingId = "";
+      try {
+        [storyId, endingId] = [decodeURIComponent(storyEnd[1]), decodeURIComponent(storyEnd[2])];
+      } catch {}
+      const resolved = deps.storyEnding?.(storyId, endingId) ?? null;
       const body = resolved ? await readFile(resolved).catch(() => null) : null;
       if (!resolved || !body) {
         res.writeHead(404).end("Not found");

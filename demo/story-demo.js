@@ -207,12 +207,13 @@ function removeLocal(key) {
 
 /**
  * Creates an in-browser Story mode controller for `demo/local-socket.js`.
- * @param {{ storiesPromise: Promise<any[]>; packsPromise: Promise<Record<string, any>>; storyAssetsPromise?: Promise<{ backgrounds: Record<string, string[]>; protagonist: string | null }>; out: (msg: any) => void }} opts
+ * @param {{ storiesPromise: Promise<any[]>; packsPromise: Promise<Record<string, any>>; storyAssetsPromise?: Promise<{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null }>; out: (msg: any) => void }} opts
  */
-export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromise = Promise.resolve({ backgrounds: {}, protagonist: null }), out }) {
+export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromise = Promise.resolve({ backgrounds: {}, endings: {}, protagonist: null }), out }) {
   let manifests = [];
   let packs = {};
-  let storyAssets = { backgrounds: {}, protagonist: null };
+  /** @type {{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null }} */
+  let storyAssets = { backgrounds: {}, endings: {}, protagonist: null };
   let ready = false;
   let activeManifest = null;
   let state = null;
@@ -254,6 +255,21 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
     return emo?.idle || null;
   }
 
+  function resolveSpriteAnims(packName, emotion) {
+    const info = packs[packName];
+    if (!info) return { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null };
+    const emo = info.emotions?.[emotion] || info.emotions?.neutral;
+    const neutral = info.emotions?.neutral;
+    const altKey = emotion === "thinking" ? "neutral" : "thinking";
+    const altEmo = info.emotions?.[altKey];
+    return {
+      imageUrl: emo?.idle || null,
+      blinkUrl: emo?.blink || neutral?.blink || null,
+      talkUrls: Array.isArray(emo?.talk) && emo.talk.length ? emo.talk : Array.isArray(neutral?.talk) ? neutral.talk : [],
+      altUrl: altEmo?.idle && altEmo.idle !== emo?.idle ? altEmo.idle : null,
+    };
+  }
+
   function buildBeatTurn(manifest, beat, protagonistName) {
     const script = SCRIPTED_BEATS[beat.id];
     const speaker = script?.speaker ?? beat.cast[0]?.id ?? "narrator";
@@ -287,17 +303,23 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
     }));
     const cast = (state.cast || []).map((m) => {
       const char = activeManifest.characters.find((c) => c.id === m.id);
+      const anim = char ? resolveSpriteAnims(char.pack, m.emotion) : { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null };
       return {
         id: m.id,
         name: char?.name ?? m.id,
         slot: m.slot,
         emotion: m.emotion,
         speaking: state.speaker === m.id,
-        imageUrl: char ? resolveSprite(char.pack, m.emotion) : null,
+        ...anim,
       };
     });
     const bgs = storyAssets?.backgrounds?.[activeManifest.id] || [];
     const bgUrl = loc.bg && bgs.includes(loc.bg) ? `stories/${encodeURIComponent(activeManifest.id)}/backgrounds/${encodeURIComponent(loc.bg)}.webp` : null;
+    const ends = storyAssets?.endings?.[activeManifest.id] || [];
+    const endingImageUrl =
+      state.ending && ends.includes(state.ending.id)
+        ? `stories/${encodeURIComponent(activeManifest.id)}/endings/${encodeURIComponent(state.ending.id)}.webp`
+        : null;
     return {
       storyId: activeManifest.id,
       title: activeManifest.title,
@@ -322,6 +344,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
       divergenceThreshold: activeManifest.divergenceThreshold,
       suggestWorkMode: false,
       ending: state.ending,
+      endingImageUrl,
       turns: state.turns,
       busy: false,
       slots: listSlots(activeManifest.id),

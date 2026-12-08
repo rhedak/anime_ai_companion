@@ -35,8 +35,8 @@ export function createLocalSocket(options: {
   remote?: Record<string, import("./remote-packs.js").RemotePack> | Promise<Record<string, import("./remote-packs.js").RemotePack>>;
   /** Story mode manifests staged for the offline choice-driven demo edition. */
   stories?: any[] | Promise<any[]>;
-  /** Optional staged backgrounds & protagonist portrait for Story mode in the demo. */
-  storyAssets?: { backgrounds: Record<string, string[]>; protagonist: string | null } | Promise<{ backgrounds: Record<string, string[]>; protagonist: string | null }>;
+  /** Optional staged backgrounds, ending CGs & protagonist portrait for Story mode in the demo. */
+  storyAssets?: { backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null } | Promise<{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null }>;
   /** Fetches a JSON document (a pack's pack.json); replaced in tests. */
   fetchJson?: (url: string) => Promise<unknown>;
   /** Warms the browser's cache with a picture (the pack's neutral one; for a pack from the link, also those of her greeting) before the pack is shown. */

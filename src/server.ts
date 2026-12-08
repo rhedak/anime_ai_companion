@@ -661,6 +661,7 @@ const server = createServer(
     },
     storyBg: (storyId, bgId) => story.resolveBg(storyId, bgId),
     storyProtagonist: (storyId) => story.resolveProtagonist(storyId),
+    storyEnding: (storyId, endingId) => story.resolveEnding(storyId, endingId),
   }),
 );
 

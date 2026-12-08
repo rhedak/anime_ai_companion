@@ -203,6 +203,20 @@ export function resolveStoryProtagonistPath(storyId: string, bundledDir: string,
   return null;
 }
 
+export function resolveStoryEndingPath(storyId: string, endingId: string, bundledDir: string, userDir: string): string | null {
+  if (!isStoryId(storyId) || !isStoryId(endingId)) return null;
+  for (const root of [userDir, bundledDir]) {
+    const endDir = path.join(root, storyId, "endings");
+    for (const ext of BG_EXTS) {
+      const candidate = path.join(endDir, `${endingId}${ext}`);
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        return candidate;
+      }
+    }
+  }
+  return null;
+}
+
 export function listStories(bundledDir: string, userDir: string, savesDir: string): StoryCatalogItem[] {
   const seen = new Set<string>();
   const items: StoryCatalogItem[] = [];

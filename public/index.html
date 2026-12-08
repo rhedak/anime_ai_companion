@@ -172,12 +172,16 @@
 
       <div id="story-stage" class="story-stage" hidden>
         <div id="story-bg" class="story-bg"></div>
+        <div id="story-cg" class="story-cg" hidden><img id="story-cg-img" alt=""></div>
         <div id="story-sprites" class="story-sprites"></div>
 
         <div class="story-side">
           <div id="story-ending-banner" class="story-banner" hidden>
             <span id="story-ending-title"></span>
-            <button id="story-ending-picker" type="button" class="primary">Choose another story</button>
+            <div class="story-banner-btns">
+              <button id="story-credits-open" type="button" class="ghost">Watch credits</button>
+              <button id="story-ending-picker" type="button" class="primary">Choose another story</button>
+            </div>
           </div>
 
           <div id="story-work-handoff" class="story-banner story-banner-work" hidden>
@@ -235,6 +239,16 @@
         </div>
         <pre id="story-status-body" class="story-drawer-body story-status-pre"></pre>
       </aside>
+
+      <div id="story-credits" class="story-credits" hidden role="dialog" aria-label="Ending credits">
+        <img id="story-credits-bg" class="story-credits-bg" alt="">
+        <div class="story-credits-scrim"></div>
+        <div id="story-credits-track" class="story-credits-track"></div>
+        <div class="story-credits-actions">
+          <button id="story-credits-close" type="button" class="ghost">Back to scene</button>
+          <button id="story-credits-picker" type="button" class="primary">Choose another story</button>
+        </div>
+      </div>
     </section>
   </main>
   <script type="module" src="app.js"></script>

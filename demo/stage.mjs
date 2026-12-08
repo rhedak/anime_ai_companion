@@ -122,7 +122,7 @@ export async function stage(target = out) {
   // Bundled Story mode scenarios (JSON manifests + any local backgrounds/protagonist portrait for the choice-driven VN demo).
   const storiesRoot = join(root, "stories");
   const stagedStories = [];
-  const storyAssets = { backgrounds: {}, protagonist: null };
+  const storyAssets = { backgrounds: {}, endings: {}, protagonist: null };
   if (existsSync(storiesRoot)) {
     for (const ent of readdirSync(storiesRoot, { withFileTypes: true })) {
       if (!ent.isDirectory()) continue;
@@ -144,6 +144,19 @@ export async function stage(target = out) {
         }
       }
       if (bgs.length) storyAssets.backgrounds[ent.name] = bgs;
+      const ends = [];
+      for (const endSrc of [join(root, "data", "stories", ent.name, "endings"), join(storiesRoot, ent.name, "endings")]) {
+        if (!existsSync(endSrc)) continue;
+        mkdirSync(join(target, "stories", ent.name, "endings"), { recursive: true });
+        for (const f of readdirSync(endSrc)) {
+          if (!/\.(webp|png|jpe?g)$/i.test(f)) continue;
+          const id = f.replace(/\.[^.]+$/, "");
+          if (ends.includes(id)) continue;
+          cpSync(join(endSrc, f), join(target, "stories", ent.name, "endings", f));
+          ends.push(id);
+        }
+      }
+      if (ends.length) storyAssets.endings[ent.name] = ends;
       const bundledProtag = join(storiesRoot, ent.name, "protagonist.webp");
       if (existsSync(bundledProtag)) {
         cpSync(bundledProtag, join(target, "stories", ent.name, "protagonist.webp"));

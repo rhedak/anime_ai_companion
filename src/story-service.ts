@@ -14,6 +14,7 @@ import {
   loadStory,
   parseStoryOutput,
   resolveStoryBgPath,
+  resolveStoryEndingPath,
   resolveStoryProtagonistPath,
   writeSaveFile,
   type StoryCatalogItem,
@@ -43,6 +44,9 @@ export interface StorySpriteView {
   emotion: StoryEmotion;
   speaking: boolean;
   imageUrl: string | null;
+  blinkUrl: string | null;
+  talkUrls: string[];
+  altUrl: string | null;
 }
 
 export interface StoryClientState {
@@ -69,6 +73,7 @@ export interface StoryClientState {
   divergenceThreshold: number;
   suggestWorkMode: boolean;
   ending: { id: string; title: string } | null;
+  endingImageUrl: string | null;
   turns: StorySaveState["turns"];
   busy: boolean;
   slots: ReturnType<typeof listSaveSlots>;
@@ -89,6 +94,41 @@ function resolvePackFrameUrl(pack: string, emotion: StoryEmotion, userPacksDir: 
     }
   }
   return null;
+}
+
+function resolvePackAnimationUrls(pack: string, emotion: StoryEmotion, userPacksDir: string, bundledPacksDir: string): {
+  imageUrl: string | null;
+  blinkUrl: string | null;
+  talkUrls: string[];
+  altUrl: string | null;
+} {
+  const imageUrl = resolvePackFrameUrl(pack, emotion, userPacksDir, bundledPacksDir);
+  if (!imageUrl || !VALID_PACK.test(pack)) return { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null };
+  let dir: string | null = null;
+  for (const root of [userPacksDir, bundledPacksDir]) {
+    const candidate = path.join(root, pack);
+    if (fs.existsSync(candidate)) {
+      dir = candidate;
+      break;
+    }
+  }
+  if (!dir) return { imageUrl, blinkUrl: null, talkUrls: [], altUrl: null };
+  const has = (stem: string) => fs.existsSync(path.join(dir!, `${stem}.webp`));
+  const urlOf = (stem: string) => `/pack-frame/${encodeURIComponent(pack)}/${encodeURIComponent(stem)}/full`;
+  const baseStem = has(emotion) ? emotion : "neutral";
+  const blinkUrl = has(`${baseStem}-blink`) ? urlOf(`${baseStem}-blink`) : has("neutral-blink") ? urlOf("neutral-blink") : null;
+  const talkUrls: string[] = [];
+  for (const n of [1, 2, 3]) {
+    if (has(`${baseStem}-talk${n}`)) talkUrls.push(urlOf(`${baseStem}-talk${n}`));
+  }
+  if (!talkUrls.length) {
+    for (const n of [1, 2, 3]) {
+      if (has(`neutral-talk${n}`)) talkUrls.push(urlOf(`neutral-talk${n}`));
+    }
+  }
+  const altStem: StoryEmotion = emotion === "thinking" ? "neutral" : "thinking";
+  const altUrl = altStem !== baseStem && has(altStem) ? urlOf(altStem) : null;
+  return { imageUrl, blinkUrl, talkUrls, altUrl };
 }
 
 export function createStoryService(deps: StoryServiceDeps) {
@@ -118,13 +158,16 @@ export function createStoryService(deps: StoryServiceDeps) {
     const cast: StorySpriteView[] = state.cast.map((m) => {
       const char = manifest!.characters.find((c) => c.id === m.id);
       const pack = char?.pack ?? "";
+      const anim = pack
+        ? resolvePackAnimationUrls(pack, m.emotion, deps.userPacksDir, deps.bundledPacksDir)
+        : { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null };
       return {
         id: m.id,
         name: char?.name ?? m.id,
         slot: m.slot,
         emotion: m.emotion,
         speaking: state!.speaker === m.id,
-        imageUrl: pack ? resolvePackFrameUrl(pack, m.emotion, deps.userPacksDir, deps.bundledPacksDir) : null,
+        ...anim,
       };
     });
     const protagonistImageUrl =
@@ -132,6 +175,10 @@ export function createStoryService(deps: StoryServiceDeps) {
       (resolveStoryProtagonistPath(manifest.id, deps.bundledStoriesDir, deps.userStoriesDir)
         ? `/story-protagonist/${encodeURIComponent(manifest.id)}`
         : null);
+    const endingImageUrl =
+      state.ending && resolveStoryEndingPath(manifest.id, state.ending.id, deps.bundledStoriesDir, deps.userStoriesDir)
+        ? `/story-ending/${encodeURIComponent(manifest.id)}/${encodeURIComponent(state.ending.id)}`
+        : null;
     return {
       storyId: manifest.id,
       title: manifest.title,
@@ -156,6 +203,7 @@ export function createStoryService(deps: StoryServiceDeps) {
       divergenceThreshold: manifest.divergenceThreshold,
       suggestWorkMode: state.suggestWorkMode,
       ending: state.ending,
+      endingImageUrl,
       turns: state.turns,
       busy,
       slots: listSaveSlots(deps.savesDir, manifest.id),
@@ -341,6 +389,7 @@ export function createStoryService(deps: StoryServiceDeps) {
     statusSummary,
     resolveBg: (storyId: string, bgId: string) => resolveStoryBgPath(storyId, bgId, deps.bundledStoriesDir, deps.userStoriesDir),
     resolveProtagonist: (storyId: string) => resolveStoryProtagonistPath(storyId, deps.bundledStoriesDir, deps.userStoriesDir),
+    resolveEnding: (storyId: string, endingId: string) => resolveStoryEndingPath(storyId, endingId, deps.bundledStoriesDir, deps.userStoriesDir),
     close,
   };
 }
