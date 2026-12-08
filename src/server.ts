@@ -618,6 +618,8 @@ const story = createStoryService({
     const cfg: SessionConfig = {
       ...sessionConfig(),
       mode: "chat",
+      // sessionConfig follows the tab she is on; a story is chat, whatever that is.
+      ...(settings.provider === "claude" ? { model: settings.chatModel, effort: effectiveEffort(settings.chatModel) } : {}),
       cwd: workspace,
       permissionMode: "manual",
       claudeSetup: false,
@@ -1345,7 +1347,7 @@ function beginRestart(): void {
     provider.close();
     avatar.close();
     browser.close().catch(() => {});
-story.close();
+    story.close();
     handOff({
       execPath: process.execPath,
       argv: process.argv,
@@ -2513,7 +2515,7 @@ const shutdown = () => {
   provider.close();
   avatar.close();
   browser.close().catch(() => {});
-story.close();
+  story.close();
   process.exit(0);
 };
 process.on("SIGINT", shutdown);

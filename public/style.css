@@ -542,6 +542,13 @@ body.in-story main > .panel { display: none; }
 .story-sprite.dimmed { opacity: 1; filter: brightness(0.72) saturate(0.88); }
 .story-sprite-fallback { padding: 14px 22px; border-radius: var(--radius-lg); background: var(--story-panel); border: 1px solid var(--story-line); font-weight: 600; }
 
+.story-loading { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(13, 10, 20, 0.38); backdrop-filter: blur(2px); pointer-events: none; animation: story-loading-in 0.2s ease both; }
+.story-loading[hidden] { display: none; }
+.story-loading-card { display: flex; align-items: center; gap: 12px; padding: 14px 22px; border-radius: 999px; background: rgba(25, 22, 36, 0.94); border: 1px solid var(--story-line); box-shadow: 0 12px 36px rgba(0, 0, 0, 0.55); color: #e9d2ad; font-size: 13.5px; letter-spacing: 0.01em; }
+.story-loading-spinner { width: 16px; height: 16px; flex: none; border-radius: 50%; border: 2px solid rgba(232, 176, 92, 0.25); border-top-color: var(--story-accent); animation: story-loading-spin 0.8s linear infinite; }
+@keyframes story-loading-spin { to { transform: rotate(360deg); } }
+@keyframes story-loading-in { from { opacity: 0; } to { opacity: 1; } }
+
 .story-side { position: relative; flex: 1 1 58%; min-height: 0; z-index: 2; display: flex; flex-direction: column; width: 100%; background: rgba(25, 22, 36, 0.92); border-top: 1px solid var(--story-line); backdrop-filter: blur(14px); }
 .story-banner { position: relative; flex: none; z-index: 3; margin: 10px 14px 0; padding: 10px 14px; border-radius: var(--radius-md); background: rgba(34, 28, 48, 0.96); border: 1px solid var(--story-accent); display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; }
 .story-banner-btns { display: flex; gap: 8px; }

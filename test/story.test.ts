@@ -221,3 +221,96 @@ describe("story engine", () => {
     }
   });
 });
+
+describe("story files and brains that misbehave", () => {
+  const writeStory = (root: string, id: string, body: unknown) => {
+    fs.mkdirSync(path.join(root, id), { recursive: true });
+    fs.writeFileSync(path.join(root, id, "story.json"), JSON.stringify(body));
+  };
+
+  it("reads a sparse story.json with defaults, skips a broken one, and ignores a broken save", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "anaico-story-bad-"));
+    try {
+      const user = path.join(tmp, "stories");
+      const saves = path.join(tmp, "saves");
+      writeStory(user, "sparse", { format: 1, id: "sparse", title: "Sparse", beats: [{ id: "a" }, null, 3], characters: [{ id: "mio" }, { id: "beat" }, "x"] });
+      writeStory(user, "broken", { format: 1, id: "broken", title: "No beats", beats: [null] });
+      writeStory(user, "nothing", null);
+      fs.mkdirSync(path.join(saves, "sparse"), { recursive: true });
+      fs.writeFileSync(path.join(saves, "sparse", "auto.json"), '{"beatId":"a"}');
+      const items = listStories(path.join(tmp, "none"), user, saves);
+      assert.deepEqual(items.map((i) => i.id), ["sparse"]);
+      assert.equal(items[0].hasAutoSave, false);
+      const { manifest } = loadStory("sparse", path.join(tmp, "none"), user)!;
+      assert.deepEqual(manifest.characters.map((c) => c.id), ["mio"]);
+      const state = createInitialStoryState(manifest);
+      const prompt = buildStorySystemPrompt(manifest, state);
+      assert.match(prompt, /speaker=<mio\|narrator>/);
+      assert.doesNotMatch(prompt, /risa|franzi|Minazuki|undefined/i);
+      assert.doesNotMatch(buildStoryTurnContext(manifest, state, true), /undefined/);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a stopped or replaced scene out, and refuses tool requests", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "anaico-story-stop-"));
+    try {
+      const listeners: ((ev: ProviderEvent) => void)[] = [];
+      const denied: string[] = [];
+      const sent: Record<string, unknown>[] = [];
+      const make = (): Provider => {
+        let mine: ((ev: ProviderEvent) => void) | null = null;
+        return {
+          name: "fake",
+          canUseTools: false,
+          sessionId: null,
+          busy: false,
+          send(_text, listener) {
+            mine = listener;
+            listeners.push(listener);
+          },
+          respondPermission: (id, decision) => void denied.push(`${id}:${decision}`),
+          configure() {},
+          reset() {},
+          interrupt: () => false,
+          close: () => mine?.({ type: "error", message: "Stopped." }),
+        };
+      };
+      const service = createStoryService({
+        bundledStoriesDir: BUNDLED_STORIES,
+        userStoriesDir: path.join(tmp, "stories"),
+        savesDir: path.join(tmp, "saves"),
+        bundledPacksDir: BUNDLED_PACKS,
+        userPacksDir: path.join(tmp, "frames"),
+        createProvider: make,
+        broadcast: (msg) => void sent.push(msg),
+        isBasicMode: () => false,
+      });
+      const errors = () => sent.filter((m) => m.type === "story-error");
+
+      service.startNew("university-town");
+      service.startNew("university-town");
+      assert.deepEqual(errors(), [], "replacing a scene in progress is not an error");
+
+      service.stop();
+      listeners.at(-1)!({ type: "delta", text: "late [story franzi=+2]" });
+      listeners.at(-1)!({ type: "done" });
+      assert.equal(service.getClientState()!.turns.length, 0);
+      assert.equal(service.getClientState()!.affection.franzi, 0);
+      assert.deepEqual(errors(), []);
+
+      service.send("Hello there");
+      listeners.at(-1)!({ type: "permission", request: { id: "p1", tool: "web", summary: "x", input: {} } });
+      assert.deepEqual(denied, ["p1:deny"]);
+      service.close();
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("ships with the installer", () => {
+    const stage = fs.readFileSync(fileURLToPath(new URL("../app/scripts/stage.mjs", import.meta.url)), "utf8");
+    assert.match(stage, /for \(const item of \[[^\]]*"stories"/);
+  });
+});

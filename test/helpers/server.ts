@@ -208,7 +208,7 @@ export async function startServer(options: ServerOptions = {}): Promise<RunningS
   const dir = mkdtempSync(join(tmpdir(), "anaico-test-"));
   const app = join(dir, "app");
   mkdirSync(app);
-  for (const name of ["src", "public", "bin", "persona.md", "persona-work.md", "emotions.json", "package.json"]) cpSync(join(repo, name), join(app, name), { recursive: true });
+  for (const name of ["src", "public", "stories", "bin", "persona.md", "persona-work.md", "emotions.json", "package.json"]) cpSync(join(repo, name), join(app, name), { recursive: true });
   symlinkDir(join(repo, "node_modules"), join(app, "node_modules"));
   mkdirSync(join(app, "data"));
   for (const [name, body] of Object.entries(options.dataFiles ?? {})) {

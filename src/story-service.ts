@@ -54,6 +54,9 @@ export interface StoryClientState {
   title: string;
   subtitle?: string;
   protagonistName: string;
+  /** For the credits roll. */
+  castNames: string[];
+  settingLine: string;
   protagonistImageUrl: string | null;
   beatId: string;
   day: number;
@@ -137,8 +140,11 @@ export function createStoryService(deps: StoryServiceDeps) {
   let provider: Provider | null = null;
   let busy = false;
   let rawBuffer = "";
+  /** Which request is current. Anything a brain says about an earlier one (stopped, replaced, closed) is ignored. */
+  let request = 0;
 
   function resetProvider(): void {
+    request++; // before close(), which reports "Stopped." to whoever was listening
     if (provider) {
       try {
         provider.close();
@@ -184,6 +190,8 @@ export function createStoryService(deps: StoryServiceDeps) {
       title: manifest.title,
       subtitle: manifest.subtitle,
       protagonistName: state.protagonistName,
+      castNames: manifest.characters.map((c) => c.name),
+      settingLine: [manifest.setting.town, manifest.setting.university].filter(Boolean).join(" & "),
       protagonistImageUrl,
       beatId: state.beatId,
       day: state.day,
@@ -267,6 +275,17 @@ export function createStoryService(deps: StoryServiceDeps) {
     return p;
   }
 
+  function ask(text: string): void {
+    const p = ensureProvider();
+    const mine = ++request;
+    p.send(text, (ev) => {
+      if (mine !== request) return;
+      // Story mode has no tools: say no at once, or the scene would wait for a card that is never shown.
+      if (ev.type === "permission") return p.respondPermission(ev.request.id, "deny");
+      handleProviderEvent(ev);
+    });
+  }
+
   function getCatalog(): StoryCatalogItem[] {
     return listStories(deps.bundledStoriesDir, deps.userStoriesDir, deps.savesDir);
   }
@@ -284,9 +303,7 @@ export function createStoryService(deps: StoryServiceDeps) {
     busy = true;
     rawBuffer = "";
     emitState();
-    const p = ensureProvider();
-    const opening = buildStoryTurnContext(manifest, state, true);
-    p.send(opening, handleProviderEvent);
+    ask(buildStoryTurnContext(manifest, state, true));
     return { ok: true };
   }
 
@@ -311,6 +328,8 @@ export function createStoryService(deps: StoryServiceDeps) {
     if (busy) return { ok: false, error: "Wait for the current scene to finish (or press Stop)." };
     const trimmed = playerText.trim();
     if (!trimmed) return { ok: false, error: "Type what you want to say or do." };
+    // Built before the line joins the transcript, so the brain reads it once.
+    const ctx = buildStoryTurnContext(manifest, state, false);
     state.turns.push({
       role: "player",
       speaker: "protagonist",
@@ -327,17 +346,15 @@ export function createStoryService(deps: StoryServiceDeps) {
     busy = true;
     rawBuffer = "";
     emitState();
-    const p = ensureProvider();
-    const ctx = buildStoryTurnContext(manifest, state, false);
-    p.send(`${ctx}\n\n${state.protagonistName}: ${trimmed}`, handleProviderEvent);
+    ask(`${ctx}\n\n${state.protagonistName}: ${trimmed}`);
     return { ok: true };
   }
 
   function stop(): void {
-    if (!busy || !provider) return;
-    provider.interrupt();
-    busy = false;
-    rawBuffer = "";
+    if (!busy) return;
+    // Closing rather than interrupting: a brain that is still starting cannot be interrupted, and would deliver the scene anyway.
+    // The next message starts a fresh one, which is given the recent transcript.
+    resetProvider();
     emitState();
   }
 

@@ -325,6 +325,8 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
       title: activeManifest.title,
       subtitle: activeManifest.subtitle,
       protagonistName: state.protagonistName,
+      castNames: (activeManifest.characters ?? []).map((c) => c.name),
+      settingLine: [activeManifest.setting?.town, activeManifest.setting?.university].filter(Boolean).join(" & "),
       protagonistImageUrl: resolveSprite(activeManifest.protagonist.pack, "neutral") || storyAssets?.protagonist || null,
       beatId: state.beatId,
       day: state.day,

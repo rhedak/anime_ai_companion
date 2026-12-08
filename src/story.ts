@@ -156,6 +156,96 @@ export function cleanProtagonistName(raw: unknown, fallback = "Ren"): string {
   return /^[\p{L}\p{N} .'’_-]{1,24}$/u.test(cleaned) && /[\p{L}\p{N}]/u.test(cleaned) ? cleaned : fallback;
 }
 
+/** Keys the `[story …]` tag uses itself, so no character can have one as an id. */
+const RESERVED_IDS = new Set(["beat", "speaker", "emotion", "bg", "improv", "diverge", "ending", "flag", "flags", "narrator", "protagonist"]);
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown, fallback = ""): string => (typeof v === "string" ? v : fallback);
+const num = (v: unknown, fallback: number): number => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
+const records = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isRecord) : []);
+
+/**
+ * A story.json is written by hand or by an agent, so nothing in it is taken on trust: what is optional gets a default, entries that make no
+ * sense are dropped, and a file without a title or a single beat is not a story (null).
+ */
+export function normalizeStory(raw: unknown, id: string): StoryManifest | null {
+  if (!isRecord(raw) || raw.format !== 1 || raw.id !== id || !str(raw.title)) return null;
+  const setting = isRecord(raw.setting) ? raw.setting : {};
+  const protagonist = isRecord(raw.protagonist) ? raw.protagonist : {};
+  const characters: StoryCharacter[] = records(raw.characters)
+    .filter((c) => SAFE_ID.test(str(c.id)) && !RESERVED_IDS.has(str(c.id)))
+    .map((c) => ({
+      id: str(c.id),
+      name: str(c.name) || str(c.id),
+      pack: str(c.pack),
+      role: str(c.role),
+      age: num(c.age, 0),
+      personality: str(c.personality),
+      voice: str(c.voice),
+    }));
+  const locations: StoryManifest["locations"] = {};
+  for (const [key, value] of Object.entries(isRecord(raw.locations) ? raw.locations : {})) {
+    if (!isRecord(value)) continue;
+    locations[key] = { name: str(value.name) || key, bg: str(value.bg) || undefined, placeholderGradient: str(value.placeholderGradient) || undefined };
+  }
+  const beats: StoryBeat[] = records(raw.beats)
+    .filter((b) => SAFE_ID.test(str(b.id)))
+    .map((b) => ({
+      id: str(b.id),
+      day: num(b.day, 1),
+      timeOfDay: str(b.timeOfDay) || "Daytime",
+      locationId: str(b.locationId) || "Somewhere",
+      cast: records(b.cast)
+        .filter((m) => SAFE_ID.test(str(m.id)))
+        .map((m) => ({
+          id: str(m.id),
+          slot: m.slot === "left" || m.slot === "right" ? m.slot : ("center" as StorySlot),
+          emotion: VALID_EMOTIONS.has(m.emotion as StoryEmotion) ? (m.emotion as StoryEmotion) : "neutral",
+        })),
+      summary: str(b.summary),
+      direction: str(b.direction),
+      ending: isRecord(b.ending) && SAFE_ID.test(str(b.ending.id)) ? { id: str(b.ending.id), title: str(b.ending.title) || str(b.ending.id) } : undefined,
+      branches: records(b.branches)
+        .filter((br) => str(br.intent) && SAFE_ID.test(str(br.nextBeat)))
+        .map((br) => ({
+          intent: str(br.intent),
+          nextBeat: str(br.nextBeat),
+          affection: isRecord(br.affection)
+            ? Object.fromEntries(Object.entries(br.affection).filter((e): e is [string, number] => typeof e[1] === "number"))
+            : undefined,
+          setFlags: Array.isArray(br.setFlags) ? br.setFlags.filter((f): f is string => typeof f === "string") : undefined,
+        })),
+    }));
+  if (!beats.length) return null;
+  return {
+    format: 1,
+    id,
+    title: str(raw.title),
+    subtitle: str(raw.subtitle) || undefined,
+    blurb: str(raw.blurb),
+    setting: {
+      town: str(setting.town),
+      university: str(setting.university),
+      season: str(setting.season),
+      genre: str(setting.genre),
+      crucible: str(setting.crucible),
+    },
+    protagonist: {
+      defaultName: str(protagonist.defaultName) || "Ren",
+      pack: str(protagonist.pack),
+      age: num(protagonist.age, 0),
+      bio: str(protagonist.bio),
+    },
+    characters,
+    relationship: str(raw.relationship),
+    locations,
+    startBeat: str(raw.startBeat) || beats[0].id,
+    maxImprovTurns: num(raw.maxImprovTurns, 3),
+    divergenceThreshold: num(raw.divergenceThreshold, 3),
+    beats,
+  };
+}
+
 export function loadStory(id: string, bundledDir: string, userDir: string): { manifest: StoryManifest; source: "bundled" | "user" } | null {
   if (!isStoryId(id)) return null;
   for (const [dir, source] of [
@@ -165,10 +255,8 @@ export function loadStory(id: string, bundledDir: string, userDir: string): { ma
     const file = path.join(dir, id, "story.json");
     if (!fs.existsSync(file)) continue;
     try {
-      const parsed = JSON.parse(fs.readFileSync(file, "utf8")) as StoryManifest;
-      if (parsed && parsed.format === 1 && parsed.id === id && Array.isArray(parsed.beats) && parsed.beats.length > 0) {
-        return { manifest: parsed, source };
-      }
+      const manifest = normalizeStory(JSON.parse(fs.readFileSync(file, "utf8")), id);
+      if (manifest) return { manifest, source };
     } catch {
       // ignore invalid story file
     }
@@ -429,6 +517,13 @@ export function applyStoryUpdate(manifest: StoryManifest, prev: StorySaveState, 
 }
 
 export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySaveState): string {
+  const place = [manifest.setting.town, manifest.setting.university].filter(Boolean).join(" & ");
+  const settingLine = [place, manifest.setting.season, manifest.setting.genre && `Genre: ${manifest.setting.genre}`].filter(Boolean).join(". ");
+  const speakers = [...manifest.characters.map((c) => c.id), "narrator"].join("|");
+  const affectionKeys = manifest.characters.map((c) => `${c.id}=<+0|+1|+2|-1> `).join("");
+  const example = manifest.characters[0];
+  const exampleTag = `[story beat=${(manifest.beats[1] ?? manifest.beats[0]).id} speaker=${example?.id ?? "narrator"} emotion=happy${example ? ` ${example.id}=+1` : ""}]`;
+
   const castLines = manifest.characters
     .map(
       (c) =>
@@ -442,8 +537,8 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
 
   return [
     `You are the narrator and character director for an interactive Japanese visual novel titled "${manifest.title}".`,
-    `Setting: ${manifest.setting.town} & ${manifest.setting.university}. ${manifest.setting.season}. Genre: ${manifest.setting.genre}.`,
-    `Central crucible: ${manifest.setting.crucible}`,
+    settingLine && `Setting: ${settingLine}.`,
+    manifest.setting.crucible && `Central crucible: ${manifest.setting.crucible}`,
     ``,
     `Protagonist: ${state.protagonistName} (age ${manifest.protagonist.age}). ${manifest.protagonist.bio}`,
     ``,
@@ -457,14 +552,14 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
     `## Writing Craft & Anti-AI-Tells Rules`,
     `- Keep each reply crisp and screen-friendly like a real visual novel: 1–2 short sensory narration lines (wrapped in *asterisks*) and 1–3 spoken lines with clear speaker attribution when two characters share the scene.`,
     `- Never present a list of choices or ask "What do you choose: A, B, or C?" End naturally in-scene so the player can type anything they want.`,
-    `- Distinct voices: Risa is softer and slightly hesitant about herself, warm and concrete about the town; Franzi is composed, slightly formal, and dryly witty until her guard softens.`,
+    `- Keep every character's voice distinct, as the cast list describes it.`,
     `- Avoid AI writing tells: no negative parallelism ("not X, but Y", "it wasn't X, it was Y"), no participle significance-closers ("...underscoring how far they'd come"), no vague clichés ("something shifted", "everything changed"), no overuse of em dashes, and avoid filler words like delve, tapestry, palpable, poignant, bittersweet, pivotal.`,
     `- Show emotion through small concrete actions and pauses rather than naming the feeling.`,
     ``,
     `## Hidden State Tag Protocol (REQUIRED at the very end of every reply)`,
     `End every single reply with ONE hidden tag on its own final line (never mention the tag in prose):`,
-    `[story beat=<beatId> speaker=<risa|franzi|narrator> emotion=<neutral|happy|shy|surprised|sad|angry|thinking> risa=<+0|+1|+2|-1> franzi=<+0|+1|+2|-1> flag=<optional_flag> improv=<true|false> diverge=<true|false>]`,
-    `- Only include keys that apply (e.g. \`[story beat=day1_campus speaker=risa emotion=happy risa=+1]\`).`,
+    `[story beat=<beatId> speaker=<${speakers}> emotion=<neutral|happy|shy|surprised|sad|angry|thinking> ${affectionKeys}flag=<optional_flag> improv=<true|false> diverge=<true|false>]`,
+    `- Only include keys that apply (e.g. \`${exampleTag}\`).`,
     `- If the player's free-text input maps to one of the current beat's planned branches, advance \`beat=<nextBeat>\` and apply its affection/flags. When advancing to a new beat, narrate the arrival into that new location/scene in the same reply so the stage sprites and location header match the text on screen.`,
     `- If the player goes off-script, improvise warmly in character for up to ${manifest.maxImprovTurns} turns with \`improv=true\` (keeping the current beat ID, or setting \`bg=none\` if they go somewhere unmapped), then steer naturally back to the next time-of-day anchor.`,
     `- If the player persistently rejects the main scenario or pushes far off-rail, set \`diverge=true\` and gently mention in a brief out-of-character closing note that they can switch to **Work mode** to design their own custom scenario in \`data/stories/\`.`,
@@ -549,7 +644,10 @@ export function loadSaveFile(savesDir: string, storyId: string, slot: string): S
   const file = saveFilePath(savesDir, storyId, slot);
   if (!fs.existsSync(file)) return null;
   try {
-    return JSON.parse(fs.readFileSync(file, "utf8")) as StorySaveState;
+    const data: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+    const whole =
+      isRecord(data) && typeof data.beatId === "string" && isRecord(data.affection) && Array.isArray(data.cast) && Array.isArray(data.flags) && Array.isArray(data.turns);
+    return whole ? (data as unknown as StorySaveState) : null;
   } catch {
     return null;
   }

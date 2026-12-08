@@ -119,7 +119,7 @@ export async function stage(target = out) {
   // Which character each belongs to (packs/characters/<id>.txt), so the gallery groups an outfit with the others of her character.
   writeFileSync(join(target, "characters.json"), JSON.stringify(await packCharacters([join(root, "packs")], DEMO_PACKS), null, 1) + "\n");
 
-  // Bundled Story mode scenarios (JSON manifests + any local backgrounds/protagonist portrait for the choice-driven VN demo).
+  // Bundled Story mode scenarios only, never anything from data/ (JSON manifests + backgrounds/protagonist portrait for the choice-driven VN demo).
   const storiesRoot = join(root, "stories");
   const stagedStories = [];
   const storyAssets = { backgrounds: {}, endings: {}, protagonist: null };
@@ -132,8 +132,8 @@ export async function stage(target = out) {
       cpSync(file, join(target, "stories", ent.name, "story.json"));
       stagedStories.push(ent.name);
       const bgs = [];
-      for (const bgSrc of [join(root, "data", "stories", ent.name, "backgrounds"), join(storiesRoot, ent.name, "backgrounds")]) {
-        if (!existsSync(bgSrc)) continue;
+      const bgSrc = join(storiesRoot, ent.name, "backgrounds");
+      if (existsSync(bgSrc)) {
         mkdirSync(join(target, "stories", ent.name, "backgrounds"), { recursive: true });
         for (const f of readdirSync(bgSrc)) {
           if (!/\.(webp|png|jpe?g)$/i.test(f)) continue;
@@ -145,8 +145,8 @@ export async function stage(target = out) {
       }
       if (bgs.length) storyAssets.backgrounds[ent.name] = bgs;
       const ends = [];
-      for (const endSrc of [join(root, "data", "stories", ent.name, "endings"), join(storiesRoot, ent.name, "endings")]) {
-        if (!existsSync(endSrc)) continue;
+      const endSrc = join(storiesRoot, ent.name, "endings");
+      if (existsSync(endSrc)) {
         mkdirSync(join(target, "stories", ent.name, "endings"), { recursive: true });
         for (const f of readdirSync(endSrc)) {
           if (!/\.(webp|png|jpe?g)$/i.test(f)) continue;
@@ -163,12 +163,6 @@ export async function stage(target = out) {
         if (!storyAssets.protagonist) storyAssets.protagonist = `stories/${encodeURIComponent(ent.name)}/protagonist.webp`;
       }
     }
-  }
-  const protagPortrait = join(root, "data", "frames", "student-casual", "neutral.webp");
-  if (!storyAssets.protagonist && existsSync(protagPortrait)) {
-    mkdirSync(join(target, "frames", "student-casual"), { recursive: true });
-    cpSync(protagPortrait, join(target, "frames", "student-casual", "neutral.webp"));
-    storyAssets.protagonist = "frames/student-casual/neutral.webp";
   }
   writeFileSync(join(target, "stories.json"), JSON.stringify(stagedStories) + "\n");
   writeFileSync(join(target, "story-assets.json"), JSON.stringify(storyAssets) + "\n");

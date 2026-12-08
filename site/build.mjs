@@ -19,6 +19,7 @@ const pages = [
   { slug: "chatting", title: "Chatting with her", file: "site/pages/chatting.md" },
   { slug: "brains", title: "Brains", file: "site/pages/brains.md" },
   { slug: "work-mode", title: "Work mode", file: "site/pages/work-mode.md" },
+  { slug: "story-mode", title: "Story mode", file: "site/pages/story-mode.md" },
   { slug: "phone", title: "From your phone", file: "site/pages/phone.md" },
   { slug: "looks", title: "Her looks", file: "site/pages/looks.md" },
   { slug: "picture-packs", title: "Picture packs", file: "docs/frame-packs.md" },

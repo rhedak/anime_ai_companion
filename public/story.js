@@ -83,6 +83,8 @@ export function createStoryUI(hooks) {
   const endingBanner = el("story-ending-banner");
   const endingTitle = el("story-ending-title");
   const handoffBanner = el("story-work-handoff");
+  const loadingEl = el("story-loading");
+  const loadingLabel = el("story-loading-label");
 
   /** Timers for sprite idle blinking, idle expression shifts, talking mouth frames, and typewriter reveal. */
   /** @type {number[]} */
@@ -168,7 +170,7 @@ export function createStoryUI(hooks) {
         const tickTalk = () => {
           const t = window.setTimeout(() => {
             if (!active || inPicker) return;
-            if (isTyping || state?.busy) {
+            if (isTyping || (state?.busy && streamingText)) {
               const pool = [sp.baseUrl, ...sp.talkUrls];
               talkIdx = (talkIdx + 1) % pool.length;
               sp.img.src = pool[talkIdx];
@@ -192,8 +194,8 @@ export function createStoryUI(hooks) {
     const blocks = [
       { h2: state.ending.title },
       { h4: "Scenario", p: state.title },
-      { h4: "Starring", p: `${state.protagonistName}  ·  Risa  ·  Franzi` },
-      { h4: "Setting", p: "Minazuki Town & Minazuki University" },
+      { h4: "Starring", p: [state.protagonistName, ...(state.castNames || [])].join("  ·  ") },
+      ...(state.settingLine ? [{ h4: "Setting", p: state.settingLine }] : []),
       { h4: "Powered by", p: "Anime AI Companion" },
       { p: "Thank you for playing." },
     ];
@@ -229,8 +231,18 @@ export function createStoryUI(hooks) {
     creditsEl.hidden = true;
   }
 
+  /** Shows the "writing scene" overlay only while the scene request has no text yet. */
+  function syncLoading() {
+    const waiting = Boolean(state?.busy) && !streamingText;
+    loadingEl.hidden = !waiting;
+    if (!waiting) return;
+    const who = state?.speakerName;
+    loadingLabel.textContent = who && who !== "Narrator" ? `${who} is writing…` : "Writing scene…";
+  }
+
   function renderStoryFeed(liveDelta = "", animateLatest = false) {
     stopTypewriter();
+    syncLoading();
     textEl.replaceChildren();
     const turns = Array.isArray(state?.turns) ? state.turns : [];
     let lastScene = "";
@@ -266,7 +278,7 @@ export function createStoryUI(hooks) {
       entry.append(who, body);
       textEl.appendChild(entry);
     }
-    if (state?.busy) {
+    if (state?.busy && liveDelta) {
       const entry = document.createElement("div");
       entry.className = "story-entry story streaming";
       const who = document.createElement("div");
@@ -274,7 +286,7 @@ export function createStoryUI(hooks) {
       who.textContent = state.speakerName || "Narrator";
       const body = document.createElement("div");
       body.className = "story-entry-body";
-      renderVnText(body, liveDelta || "Writing scene…");
+      renderVnText(body, liveDelta);
       entry.append(who, body);
       textEl.appendChild(entry);
     }
@@ -395,6 +407,7 @@ export function createStoryUI(hooks) {
   function renderStage() {
     if (!state) return;
     hudEl.textContent = `Day ${state.day} · ${state.timeOfDay} · ${state.locationName}`;
+    syncLoading();
 
     // Background (real image -> location placeholder gradient -> transparent default on bg=none)
     if (state.bgUrl) {
@@ -683,8 +696,18 @@ export function createStoryUI(hooks) {
       }
       if (msg.type === "story-state") {
         const wasBusy = Boolean(state?.busy);
+        const streamed = streamingText;
         state = msg.state;
-        if (!state?.busy) streamingText = "";
+        if (!state?.busy) {
+          // The scene text was already shown as it streamed in: render this turn whole instead of typing it out a second time
+          // after the scene/background change.
+          const turns = Array.isArray(state?.turns) ? state.turns : [];
+          const last = turns[turns.length - 1];
+          if (streamed && last && last.role === "story") {
+            lastAnimatedTurnKey = `${state.storyId}:${turns.length}:${last.timestamp}`;
+          }
+          streamingText = "";
+        }
         if (active && state && !inPicker) {
           picker.hidden = true;
           stage.hidden = false;

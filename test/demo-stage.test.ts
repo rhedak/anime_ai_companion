@@ -18,7 +18,7 @@ import { createRenderOps, creatorFromModules } from "../src/render-ops.ts";
 const creatorSrc = process.env.CREATOR_SRC ?? resolve(import.meta.dirname, "../../anime-character-creator/ts/src");
 const skip = existsSync(join(creatorSrc, "render.ts")) ? false : "the creator's TypeScript is not next to this repo (set CREATOR_SRC to its ts/src folder)";
 
-/** Every file under `dir` (relative path, size), skipping the picture pack's pictures, which a visitor only fetches when they choose the pack. */
+/** Every file under `dir` (relative path, size), skipping the pictures a visitor only fetches when they choose a pack or open a story. */
 function files(dir: string, skipPacks = true): { path: string; size: number }[] {
   const found: { path: string; size: number }[] = [];
   const walk = (at: string): void => {
@@ -29,7 +29,7 @@ function files(dir: string, skipPacks = true): { path: string; size: number }[] 
     }
   };
   walk(dir);
-  return skipPacks ? found.filter((f) => !/^(frames|pack-thumb)\//.test(f.path)) : found;
+  return skipPacks ? found.filter((f) => !/^(frames|pack-thumb)\/|^stories\/.*\.(webp|png|jpe?g)$/.test(f.path)) : found;
 }
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex");
