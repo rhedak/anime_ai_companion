@@ -190,6 +190,19 @@ export function resolveStoryBgPath(storyId: string, bgId: string, bundledDir: st
   return null;
 }
 
+export function resolveStoryProtagonistPath(storyId: string, bundledDir: string, userDir: string): string | null {
+  if (!isStoryId(storyId)) return null;
+  for (const root of [userDir, bundledDir]) {
+    for (const ext of BG_EXTS) {
+      const candidate = path.join(root, storyId, `protagonist${ext}`);
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+        return candidate;
+      }
+    }
+  }
+  return null;
+}
+
 export function listStories(bundledDir: string, userDir: string, savesDir: string): StoryCatalogItem[] {
   const seen = new Set<string>();
   const items: StoryCatalogItem[] = [];

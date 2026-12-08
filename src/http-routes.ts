@@ -36,6 +36,8 @@ export interface HttpDeps {
   packThumb?(name: string): Promise<{ body: Buffer; mime: string } | null>;
   /** Resolves a Story mode scene background image path, or null when not present. */
   storyBg?(storyId: string, bgId: string): string | null;
+  /** Resolves a Story mode bundled protagonist portrait image path, or null when not present. */
+  storyProtagonist?(storyId: string): string | null;
 }
 
 /** The full pack studio's own page and script (docs/pack-studio.md): this computer only. */
@@ -207,6 +209,22 @@ export function createRequestHandler(deps: HttpDeps): (req: IncomingMessage, res
         [storyId, bgId] = [decodeURIComponent(storyBg[1]), decodeURIComponent(storyBg[2])];
       } catch {}
       const resolved = deps.storyBg?.(storyId, bgId) ?? null;
+      const body = resolved ? await readFile(resolved).catch(() => null) : null;
+      if (!resolved || !body) {
+        res.writeHead(404).end("Not found");
+        return;
+      }
+      res.writeHead(200, { "content-type": frameMime(resolved), "cache-control": "no-cache", ...headers });
+      res.end(body);
+      return;
+    }
+    const storyProtag = /^\/story-protagonist\/([^/]+)$/.exec(path);
+    if (storyProtag) {
+      let storyId = "";
+      try {
+        storyId = decodeURIComponent(storyProtag[1]);
+      } catch {}
+      const resolved = deps.storyProtagonist?.(storyId) ?? null;
       const body = resolved ? await readFile(resolved).catch(() => null) : null;
       if (!resolved || !body) {
         res.writeHead(404).end("Not found");

@@ -25,9 +25,10 @@ body.demo main { flex: 1; min-height: 0; height: auto !important; }
 .demo-banner.collapsed .demo-banner-short { display: inline; }
 .demo-banner.collapsed .demo-banner-full, .demo-banner.collapsed .demo-banner-links { display: none; }
 
-/* No brains, folders, permissions, attachments, saved looks or microphone without a server. */
+/* No brains, work mode, folders, permissions, attachments, saved looks or microphone without a server. Story mode stays visible! */
 body.demo #menus,
-body.demo .seg-group,
+body.demo #mode-work,
+body.demo #story-exit-work,
 body.demo #save-look,
 body.demo #attach,
 body.demo #mic,

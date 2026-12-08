@@ -44,6 +44,7 @@ function renderVnText(container, raw) {
  */
 export function createStoryUI(hooks) {
   let active = false;
+  let inPicker = true;
   /** @type {any[]} */
   let catalog = [];
   /** @type {any | null} */
@@ -58,7 +59,6 @@ export function createStoryUI(hooks) {
   const bgEl = el("story-bg");
   const spritesEl = el("story-sprites");
   const hudEl = el("story-hud");
-  const speakerEl = el("story-speaker");
   const textEl = el("story-text");
   const errorEl = el("story-error");
   const protagWrap = el("story-protagonist");
@@ -69,8 +69,8 @@ export function createStoryUI(hooks) {
   const input = /** @type {HTMLInputElement} */ (el("story-input"));
   const sendBtn = /** @type {HTMLButtonElement} */ (el("story-send"));
   const stopBtn = /** @type {HTMLButtonElement} */ (el("story-stop"));
-  const logDrawer = el("story-log-drawer");
-  const logList = el("story-log-list");
+  const choicesEl = el("story-choices");
+  const demoNoteEl = el("story-demo-note");
   const slotsDrawer = el("story-slots-drawer");
   const slotsList = el("story-slots-list");
   const statusDrawer = el("story-status-drawer");
@@ -80,9 +80,47 @@ export function createStoryUI(hooks) {
   const handoffBanner = el("story-work-handoff");
 
   function closeDrawers() {
-    logDrawer.hidden = true;
     slotsDrawer.hidden = true;
     statusDrawer.hidden = true;
+  }
+
+  function renderStoryFeed(liveDelta = "") {
+    textEl.replaceChildren();
+    const turns = Array.isArray(state?.turns) ? state.turns : [];
+    let lastScene = "";
+    for (const turn of turns) {
+      const sceneKey = `Day ${turn.day} · ${turn.timeOfDay} · ${turn.locationName}`;
+      if (sceneKey !== lastScene) {
+        const div = document.createElement("div");
+        div.className = "story-scene-divider";
+        div.textContent = sceneKey;
+        textEl.appendChild(div);
+        lastScene = sceneKey;
+      }
+      const entry = document.createElement("div");
+      entry.className = `story-entry ${turn.role}`;
+      const who = document.createElement("div");
+      who.className = "story-entry-speaker";
+      who.textContent = turn.speakerName || (turn.role === "player" ? state.protagonistName : "Narrator");
+      const body = document.createElement("div");
+      body.className = "story-entry-body";
+      renderVnText(body, turn.text);
+      entry.append(who, body);
+      textEl.appendChild(entry);
+    }
+    if (state?.busy) {
+      const entry = document.createElement("div");
+      entry.className = "story-entry story streaming";
+      const who = document.createElement("div");
+      who.className = "story-entry-speaker";
+      who.textContent = state.speakerName || "Narrator";
+      const body = document.createElement("div");
+      body.className = "story-entry-body";
+      renderVnText(body, liveDelta || "Writing scene…");
+      entry.append(who, body);
+      textEl.appendChild(entry);
+    }
+    textEl.scrollTop = textEl.scrollHeight;
   }
 
   function showError(msg) {
@@ -147,6 +185,7 @@ export function createStoryUI(hooks) {
         cont.textContent = `Continue (Day ${item.autoSaveSummary.day} · ${item.autoSaveSummary.timeOfDay})`;
         cont.addEventListener("click", () => {
           showError("");
+          inPicker = false;
           picker.hidden = true;
           stage.hidden = false;
           hooks.send({ type: "story-resume", storyId: item.id, slot: "auto" });
@@ -160,6 +199,7 @@ export function createStoryUI(hooks) {
       startBtn.textContent = item.hasAutoSave ? "New game" : "Start story";
       startBtn.addEventListener("click", () => {
         showError("");
+        inPicker = false;
         picker.hidden = true;
         stage.hidden = false;
         hooks.send({ type: "story-start", storyId: item.id, protagonistName: nameInput.value.trim() || item.defaultProtagonistName });
@@ -224,16 +264,46 @@ export function createStoryUI(hooks) {
       protagWrap.hidden = true;
     }
 
-    // Latest story dialogue or live streaming text
-    const lastStoryTurn = [...(state.turns || [])].reverse().find((t) => t.role === "story");
-    speakerEl.textContent = state.speakerName || "Narrator";
-    const display = state.busy && streamingText ? streamingText : lastStoryTurn ? lastStoryTurn.text : state.busy ? "Writing scene…" : "";
-    renderVnText(textEl, display);
+    // Scrollable story feed (all turns so far + live streaming turn)
+    renderStoryFeed(streamingText);
 
-    // Input controls
-    input.disabled = Boolean(state.busy);
-    sendBtn.hidden = Boolean(state.busy);
-    stopBtn.hidden = !state.busy;
+    // Input controls: classic clickable choices in the offline browser demo, free-form text in the full app
+    if (state.demoMode) {
+      form.hidden = true;
+      choicesEl.replaceChildren();
+      const choices = Array.isArray(state.choices) ? state.choices : [];
+      for (const ch of choices) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "story-choice-btn";
+        btn.textContent = ch.label;
+        btn.addEventListener("click", () => {
+          showError("");
+          hooks.send({ type: "story-choose", index: ch.index });
+        });
+        choicesEl.appendChild(btn);
+      }
+      choicesEl.hidden = choices.length === 0;
+      demoNoteEl.replaceChildren();
+      demoNoteEl.appendChild(
+        document.createTextNode(choices.length ? "Browser demo: pick a choice above. " : "Browser demo: ending reached. "),
+      );
+      const link = document.createElement("a");
+      link.href = state.demoDownloadUrl || "https://rhedak.github.io/anime_ai_companion/download.html";
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      link.textContent = "Download the full app";
+      demoNoteEl.appendChild(link);
+      demoNoteEl.appendChild(document.createTextNode(" to type your own free-form answers and improvise with an AI brain."));
+      demoNoteEl.hidden = false;
+    } else {
+      choicesEl.hidden = true;
+      demoNoteEl.hidden = true;
+      form.hidden = false;
+      input.disabled = Boolean(state.busy);
+      sendBtn.hidden = Boolean(state.busy);
+      stopBtn.hidden = !state.busy;
+    }
 
     // Ending banner
     if (state.ending) {
@@ -245,21 +315,6 @@ export function createStoryUI(hooks) {
 
     // Far divergence -> suggest Work mode
     handoffBanner.hidden = !state.suggestWorkMode;
-
-    // Log drawer contents
-    logList.replaceChildren();
-    for (const turn of state.turns || []) {
-      const row = document.createElement("div");
-      row.className = `story-log-row ${turn.role}`;
-      const who = document.createElement("div");
-      who.className = "story-log-who";
-      who.textContent = `${turn.speakerName} · Day ${turn.day} ${turn.timeOfDay}`;
-      const body = document.createElement("div");
-      body.className = "story-log-body";
-      renderVnText(body, turn.text);
-      row.append(who, body);
-      logList.appendChild(row);
-    }
 
     // Save/Load slots drawer
     slotsList.replaceChildren();
@@ -288,6 +343,9 @@ export function createStoryUI(hooks) {
         loadB.textContent = "Load";
         loadB.addEventListener("click", () => {
           closeDrawers();
+          inPicker = false;
+          picker.hidden = true;
+          stage.hidden = false;
           hooks.send({ type: "story-resume", storyId: state.storyId, slot: slotId });
         });
         btns.appendChild(loadB);
@@ -323,14 +381,10 @@ export function createStoryUI(hooks) {
   el("story-exit-work").addEventListener("click", () => hooks.onExit("work"));
   el("story-open-picker").addEventListener("click", () => {
     closeDrawers();
-    hooks.send({ type: "story-catalog" });
+    inPicker = true;
     picker.hidden = false;
     stage.hidden = true;
-  });
-  el("story-toggle-log").addEventListener("click", () => {
-    const next = logDrawer.hidden;
-    closeDrawers();
-    logDrawer.hidden = !next;
+    hooks.send({ type: "story-catalog" });
   });
   el("story-toggle-slots").addEventListener("click", () => {
     const next = slotsDrawer.hidden;
@@ -347,10 +401,11 @@ export function createStoryUI(hooks) {
     el("story-toggle-portrait").setAttribute("aria-pressed", String(showPortrait));
     renderStage();
   });
-  el("story-log-close").addEventListener("click", () => (logDrawer.hidden = true));
   el("story-slots-close").addEventListener("click", () => (slotsDrawer.hidden = true));
   el("story-status-close").addEventListener("click", () => (statusDrawer.hidden = true));
   el("story-ending-picker").addEventListener("click", () => {
+    closeDrawers();
+    inPicker = true;
     picker.hidden = false;
     stage.hidden = true;
     hooks.send({ type: "story-catalog" });
@@ -385,11 +440,12 @@ export function createStoryUI(hooks) {
       closeDrawers();
       showError("");
       hooks.send({ type: "story-catalog" });
-      if (state) {
+      if (state && !inPicker) {
         picker.hidden = true;
         stage.hidden = false;
         renderStage();
       } else {
+        inPicker = true;
         picker.hidden = false;
         stage.hidden = true;
       }
@@ -409,7 +465,7 @@ export function createStoryUI(hooks) {
         const wasBusy = Boolean(state?.busy);
         state = msg.state;
         if (!state?.busy) streamingText = "";
-        if (active && state) {
+        if (active && state && !inPicker) {
           picker.hidden = true;
           stage.hidden = false;
           renderStage();
@@ -419,7 +475,7 @@ export function createStoryUI(hooks) {
       }
       if (msg.type === "story-delta") {
         streamingText = String(msg.text || "");
-        if (active && state) renderVnText(textEl, streamingText);
+        if (active && state && !inPicker) renderStoryFeed(streamingText);
         return true;
       }
       if (msg.type === "story-error") {

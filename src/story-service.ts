@@ -14,6 +14,7 @@ import {
   loadStory,
   parseStoryOutput,
   resolveStoryBgPath,
+  resolveStoryProtagonistPath,
   writeSaveFile,
   type StoryCatalogItem,
   type StoryEmotion,
@@ -126,12 +127,11 @@ export function createStoryService(deps: StoryServiceDeps) {
         imageUrl: pack ? resolvePackFrameUrl(pack, m.emotion, deps.userPacksDir, deps.bundledPacksDir) : null,
       };
     });
-    const protagonistImageUrl = resolvePackFrameUrl(
-      manifest.protagonist.pack,
-      "neutral",
-      deps.userPacksDir,
-      deps.bundledPacksDir,
-    );
+    const protagonistImageUrl =
+      resolvePackFrameUrl(manifest.protagonist.pack, "neutral", deps.userPacksDir, deps.bundledPacksDir) ||
+      (resolveStoryProtagonistPath(manifest.id, deps.bundledStoriesDir, deps.userStoriesDir)
+        ? `/story-protagonist/${encodeURIComponent(manifest.id)}`
+        : null);
     return {
       storyId: manifest.id,
       title: manifest.title,
@@ -340,6 +340,7 @@ export function createStoryService(deps: StoryServiceDeps) {
     onBrainChanged,
     statusSummary,
     resolveBg: (storyId: string, bgId: string) => resolveStoryBgPath(storyId, bgId, deps.bundledStoriesDir, deps.userStoriesDir),
+    resolveProtagonist: (storyId: string) => resolveStoryProtagonistPath(storyId, deps.bundledStoriesDir, deps.userStoriesDir),
     close,
   };
 }

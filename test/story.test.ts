@@ -106,9 +106,9 @@ describe("story engine", () => {
       const catalog = listStories(BUNDLED_STORIES, userStories, savesDir);
       assert.equal(catalog.length, 1);
       assert.equal(catalog[0].hasAutoSave, true);
-      assert.equal(catalog[0].coverBg, null, "graceful fallback when no background file exists");
+      assert.equal(catalog[0].coverBg, "/story-bg/university-town/station-plaza", "resolves bundled cover background");
 
-      // Add a user background and confirm resolution
+      // A user background override wins over the bundled one
       const bgDir = path.join(userStories, "university-town", "backgrounds");
       fs.mkdirSync(bgDir, { recursive: true });
       const bgFile = path.join(bgDir, "station-plaza.webp");
@@ -182,8 +182,8 @@ describe("story engine", () => {
       let st = svc.getClientState()!;
       assert.equal(st.protagonistName, "Kaito");
       assert.equal(st.beatId, "day1_station");
-      assert.equal(st.bgUrl, null);
-      assert.ok(st.bgPlaceholder && st.bgPlaceholder.includes("linear-gradient"), "uses atmospheric placeholder gradient");
+      assert.equal(st.bgUrl, "/story-bg/university-town/station-plaza");
+      assert.equal(st.protagonistImageUrl, "/story-protagonist/university-town");
       assert.ok(st.cast[0].imageUrl?.includes("/pack-frame/risa-dress/"), "resolves bundled Risa sprite");
       assert.equal(st.turns.length, 1);
 

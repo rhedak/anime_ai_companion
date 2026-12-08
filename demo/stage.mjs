@@ -119,6 +119,47 @@ export async function stage(target = out) {
   // Which character each belongs to (packs/characters/<id>.txt), so the gallery groups an outfit with the others of her character.
   writeFileSync(join(target, "characters.json"), JSON.stringify(await packCharacters([join(root, "packs")], DEMO_PACKS), null, 1) + "\n");
 
+  // Bundled Story mode scenarios (JSON manifests + any local backgrounds/protagonist portrait for the choice-driven VN demo).
+  const storiesRoot = join(root, "stories");
+  const stagedStories = [];
+  const storyAssets = { backgrounds: {}, protagonist: null };
+  if (existsSync(storiesRoot)) {
+    for (const ent of readdirSync(storiesRoot, { withFileTypes: true })) {
+      if (!ent.isDirectory()) continue;
+      const file = join(storiesRoot, ent.name, "story.json");
+      if (!existsSync(file)) continue;
+      mkdirSync(join(target, "stories", ent.name), { recursive: true });
+      cpSync(file, join(target, "stories", ent.name, "story.json"));
+      stagedStories.push(ent.name);
+      const bgs = [];
+      for (const bgSrc of [join(root, "data", "stories", ent.name, "backgrounds"), join(storiesRoot, ent.name, "backgrounds")]) {
+        if (!existsSync(bgSrc)) continue;
+        mkdirSync(join(target, "stories", ent.name, "backgrounds"), { recursive: true });
+        for (const f of readdirSync(bgSrc)) {
+          if (!/\.(webp|png|jpe?g)$/i.test(f)) continue;
+          const id = f.replace(/\.[^.]+$/, "");
+          if (bgs.includes(id)) continue;
+          cpSync(join(bgSrc, f), join(target, "stories", ent.name, "backgrounds", f));
+          bgs.push(id);
+        }
+      }
+      if (bgs.length) storyAssets.backgrounds[ent.name] = bgs;
+      const bundledProtag = join(storiesRoot, ent.name, "protagonist.webp");
+      if (existsSync(bundledProtag)) {
+        cpSync(bundledProtag, join(target, "stories", ent.name, "protagonist.webp"));
+        if (!storyAssets.protagonist) storyAssets.protagonist = `stories/${encodeURIComponent(ent.name)}/protagonist.webp`;
+      }
+    }
+  }
+  const protagPortrait = join(root, "data", "frames", "student-casual", "neutral.webp");
+  if (!storyAssets.protagonist && existsSync(protagPortrait)) {
+    mkdirSync(join(target, "frames", "student-casual"), { recursive: true });
+    cpSync(protagPortrait, join(target, "frames", "student-casual", "neutral.webp"));
+    storyAssets.protagonist = "frames/student-casual/neutral.webp";
+  }
+  writeFileSync(join(target, "stories.json"), JSON.stringify(stagedStories) + "\n");
+  writeFileSync(join(target, "story-assets.json"), JSON.stringify(storyAssets) + "\n");
+
   // The renderer: this app's request handling (src/render-ops.ts) in `js/`, the creator's drawing code in `creator/js/` (demo/render-bridge.js
   // imports both by relative URL). The creator comes from wherever the app finds it.
   const creatorSrc = resolve(await resolveCreatorSrc());

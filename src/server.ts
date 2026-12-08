@@ -660,6 +660,7 @@ const server = createServer(
       return body ? { body, mime: "image/webp" } : null;
     },
     storyBg: (storyId, bgId) => story.resolveBg(storyId, bgId),
+    storyProtagonist: (storyId) => story.resolveProtagonist(storyId),
   }),
 );
 
