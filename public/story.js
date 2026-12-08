@@ -3,6 +3,8 @@
  * Pure DOM text rendering (no HTML injection from model output).
  */
 
+import { closeOpenMarks } from "./narration.js";
+
 /** @param {string} id */
 const el = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
@@ -286,7 +288,7 @@ export function createStoryUI(hooks) {
       who.textContent = state.speakerName || "Narrator";
       const body = document.createElement("div");
       body.className = "story-entry-body";
-      renderVnText(body, liveDelta);
+      renderVnText(body, closeOpenMarks(liveDelta));
       entry.append(who, body);
       textEl.appendChild(entry);
     }
@@ -306,7 +308,8 @@ export function createStoryUI(hooks) {
       textEl.addEventListener("click", finishNow, { once: true });
       typeTimer = window.setInterval(() => {
         pos = Math.min(lastFullText.length, pos + step);
-        renderVnText(lastBodyEl, lastFullText.slice(0, pos));
+        const shown = lastFullText.slice(0, pos);
+        renderVnText(lastBodyEl, pos < lastFullText.length ? closeOpenMarks(shown) : shown);
         textEl.scrollTop = textEl.scrollHeight;
         if (pos >= lastFullText.length) {
           stopTypewriter();

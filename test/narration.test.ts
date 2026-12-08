@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { splitNarration } from "../public/narration.js";
+import { closeOpenMarks, splitNarration } from "../public/narration.js";
 
 const speech = (text: string) => ({ kind: "speech" as const, text });
 const narration = (text: string) => ({ kind: "narration" as const, text });
@@ -73,4 +73,14 @@ test("the last line of a reply still being written is narration once it is an ac
   assert.deepEqual(splitNarration("Hmph.\n*she moves a step"), [speech("Hmph."), narration("she moves a step")]);
   assert.deepEqual(splitNarration("Hmph.\n*she"), [speech("Hmph.\n*she")]);
   assert.deepEqual(splitNarration("* item"), [speech("* item")]);
+});
+
+test("a mark still open in text being typed out never shows", () => {
+  const steps = (text: string) => Array.from({ length: text.length }, (_, i) => closeOpenMarks(text.slice(0, i + 1)));
+  assert.deepEqual(steps("*hi you*"), ["", "*h*", "*hi*", "*hi *", "*hi y*", "*hi yo*", "*hi you*", "*hi you*"]);
+  assert.deepEqual(steps("**ab**"), ["", "", "**a**", "**ab**", "**ab**", "**ab**"]);
+  assert.equal(closeOpenMarks("**Risa** waits.\n*The bell"), "**Risa** waits.\n*The bell*");
+  assert.equal(closeOpenMarks("She *nods* and **Franzi"), "She *nods* and **Franzi**");
+  assert.equal(closeOpenMarks("* item"), "* item");
+  assert.equal(closeOpenMarks("Nothing to do."), "Nothing to do.");
 });

@@ -35,6 +35,20 @@ function openAction(line) {
   return actionText(open[1]);
 }
 
+/**
+ * For text still being typed out: a `*` or `**` that has not been closed yet is closed, or dropped while nothing follows it,
+ * so the mark never shows. Only the last line can be unfinished.
+ * @param {string} text
+ */
+export function closeOpenMarks(text) {
+  const lines = String(text).split("\n");
+  const open = /^((?:\*\*[^*]+\*\*|\*[^*]+\*|[^*])*)(\*\*?)([^*]*)\*?$/.exec(lines[lines.length - 1]);
+  if (!open || /^\s+\S/.test(open[3])) return lines.join("\n"); // "* item" is a bullet, not an opening mark
+  const [, head, mark, body] = open;
+  lines[lines.length - 1] = body.trim() ? `${head}${mark}${body}${mark}` : head;
+  return lines.join("\n");
+}
+
 /** Prose with narration tags swapped for marked bodies. An unclosed [narration] counts only at the end of a streaming reply. */
 function markTags(prose, pending) {
   const tags = /\[narration\]([\s\S]*?)\[\/narration\]|\[narration\s*:\s*([^\]]*)\]|\[narration\s+([^\]]+)\]/gi;
