@@ -12,6 +12,7 @@ import { composing } from "./ime.js";
 import { createErrorReporter, installErrorReporting } from "./errors.js";
 import { createStudio } from "./studio.js";
 import { createAttention } from "./attention.js";
+import { createStoryUI } from "./story.js";
 
 /** An element of the page by its id. Typed loosely on purpose: the markup is index.html's, and each id is one kind of element. @type {(id: string) => any} */
 const $ = (id) => document.getElementById(id);
@@ -25,6 +26,25 @@ const studio = createStudio({
   send: (msg) => ws?.send(JSON.stringify(msg)),
   host: () => document.querySelector(".stage"),
   say: (text) => addMsg("sys", text),
+});
+const storyUI = createStoryUI({
+  send: (msg) => ws?.send(JSON.stringify(msg)),
+  onExit: (target) => {
+    document.body.classList.remove("in-story");
+    storyUI.exit();
+    if (target === "chat") {
+      wantWork = false;
+      ws?.send(JSON.stringify({ type: "mode", mode: "chat" }));
+      renderMode();
+    } else if (target === "work") {
+      if (state.projectDir) ws?.send(JSON.stringify({ type: "mode", mode: "work" }));
+      else {
+        wantWork = true;
+        renderMode();
+        $("folder").focus();
+      }
+    }
+  },
 });
 document.addEventListener("studio-state", () => renderLooksMenu());
 /** This page is open on another device. The folder dialog runs on the computer, so a phone types the path instead. */
@@ -1455,6 +1475,12 @@ function handle(msg) {
     case "browser-pane":
       if (!onPhone) setStageViewForBrowser(Boolean(msg.open));
       break;
+    case "story-catalog":
+    case "story-state":
+    case "story-delta":
+    case "story-error":
+      storyUI.handleMessage(msg);
+      break;
     case "looks":
       $("undo-look").disabled = !msg.canUndo;
       lastLooks = msg;
@@ -2003,6 +2029,10 @@ $("mode-work").addEventListener("click", () => {
     renderMode();
     $("folder").focus();
   }
+});
+$("mode-story").addEventListener("click", () => {
+  document.body.classList.add("in-story");
+  storyUI.enter();
 });
 // The work bar can fold away to a one-line summary, to give the chat more room.
 function setWorkbarCollapsed(collapsed, remember = true) {

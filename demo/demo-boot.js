@@ -43,6 +43,23 @@ const emotions = fetch("emotions.json").then((res) => res.json());
 const packs = fetch("packs.json").then((res) => (res.ok ? res.json() : {})).catch(() => ({}));
 // Who each of those packs' characters is, so the gallery can group outfits (written by stage.mjs).
 const characters = fetch("characters.json").then((res) => (res.ok ? res.json() : {})).catch(() => ({}));
+// Bundled Story mode manifests for the choice-driven demo edition (written by stage.mjs).
+const stories = fetch("stories.json")
+  .then((res) => (res.ok ? res.json() : []))
+  .then((ids) =>
+    Promise.all(
+      (Array.isArray(ids) ? ids : []).map((id) =>
+        fetch(`stories/${encodeURIComponent(id)}/story.json`)
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null),
+      ),
+    ),
+  )
+  .then((list) => list.filter(Boolean))
+  .catch(() => []);
+const storyAssets = fetch("story-assets.json")
+  .then((res) => (res.ok ? res.json() : { backgrounds: {}, protagonist: null }))
+  .catch(() => ({ backgrounds: {}, protagonist: null }));
 // The packs the packs repository's own site offers (the same GitHub Pages host family as this page): listed in the gallery, and fetched only when
 // the visitor says yes to the question the page asks. None if the list cannot be reached; the demo is the same without them.
 const remote = fetch(`${PACKS_SITE}index.json`, { signal: AbortSignal.timeout(8000) })
@@ -153,6 +170,8 @@ let loading = true;
     packs,
     characters,
     remote,
+    stories,
+    storyAssets,
     preload,
     want,
     onLinkPack: (state) => linkLoading.update(state),

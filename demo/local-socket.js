@@ -8,6 +8,7 @@ import { GESTURES, framesRequest, gestureRequest, gestureView } from "../public/
 import { findAvatarTags } from "../public/tags.js";
 import { buildMessages, emotionFix } from "./model-prompt.js";
 import { packInfoFrom } from "./remote-packs.js";
+import { createDemoStory } from "./story-demo.js";
 import { DRAWN_AGAIN, packIntroFor, personaFor } from "../public/script.js";
 
 const OPEN = 1;
@@ -31,6 +32,8 @@ export function createLocalSocket({
   packs = {},
   characters = {},
   remote = {},
+  stories = [],
+  storyAssets = { backgrounds: {}, protagonist: null },
   fetchJson = (/** @type {string} */ url) => fetch(url, { signal: AbortSignal.timeout(15000) }).then((res) => (res.ok ? res.json() : Promise.reject(new Error(`the server answered ${res.status}`)))),
   preload = (/** @type {string} */ _url) => Promise.resolve(),
   want = "",
@@ -55,6 +58,12 @@ export function createLocalSocket({
   /** Who each pack's character is ({ pack: { id, name, default? } }), for the gallery's grouping, and the packs that can be fetched from the packs site. */
   let characterList = {};
   let remoteList = {};
+  const demoStory = createDemoStory({
+    storiesPromise: Promise.resolve(stories),
+    packsPromise: Promise.resolve(packs),
+    storyAssetsPromise: Promise.resolve(storyAssets),
+    out: (msg) => out(msg),
+  });
   /** The visitor chose "Allow for this session" on the pretend Edit card: it is not asked again until a new conversation. */
   let editAllowed = false;
   /** A link showed a pack when the page opened: her first words are that pack's own greeting, not the drawn avatar's. */
@@ -330,6 +339,10 @@ export function createLocalSocket({
 
   /** The rest of what the page sends. */
   async function handle(msg) {
+    if (typeof msg.type === "string" && msg.type.startsWith("story-")) {
+      await demoStory.handle(msg);
+      return;
+    }
     if (msg.type === "user" && typeof msg.text === "string" && msg.text.trim()) {
       if (!msg.text.trimStart().startsWith("/")) return answer(msg.text.slice(0, 2000));
       await command(msg.text.trim());

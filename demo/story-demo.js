@@ -1,0 +1,550 @@
+/**
+ * Classic choice-driven Story mode for the static browser demo (no server, no brain).
+ * Reads the same `stories/university-town/story.json` manifest as the full app, renders
+ * handcrafted beat prose + clickable choices, and persists saves in localStorage.
+ */
+
+const DOWNLOAD_URL = "https://rhedak.github.io/anime_ai_companion/download.html";
+
+/**
+ * Handcrafted beat prose + speaker + choice labels for the offline demo edition of `university-town`.
+ * `{name}` is replaced with the player's chosen protagonist name.
+ */
+const SCRIPTED_BEATS = {
+  day1_station: {
+    speaker: "risa",
+    emotion: "shy",
+    text:
+      "*The two-car local train sighs away from Minazuki Station, leaving crisp cedar air and a single ginkgo leaf drifting across the empty plaza.*\n\n" +
+      "*A red-haired student stands by the ticket gate, holding a hand-drawn town map with a pencil smudge at the corner.*\n\n" +
+      "**Risa:** \"Um... I'm really sorry, {name}. I wrote East Exit on the email, then realized this station only has one exit. I drew this map last night so you wouldn't get lost, and—oh! Look up above the cedar roofs. That bell tower is Minazuki University. It rings at five every evening, and you can hear it all the way down by the river.\"",
+    choices: [
+      "Tell her the hand-drawn map is warmer than a phone screen and ask her to lead the way.",
+      "Thank her politely and say you'd like to head straight up to campus to check in at the lab.",
+    ],
+  },
+  day1_campus: {
+    speaker: "franzi",
+    emotion: "neutral",
+    text:
+      "*Golden ginkgo leaves scatter across the stone steps outside the timber-and-glass research wing. Students are already stringing paper banners for Saturday's Autumn Showcase.*\n\n" +
+      "*Risa hands over your orientation folder just as a tall woman with glossy black hair steps out of the lab doors, clipboard under one arm and black coffee in hand.*\n\n" +
+      "**Franzi:** \"So you are {name}, the mid-year transfer from Tokyo. I am Franzi, the graduate TA running the flagship lab. Our Showcase demo is in three days, and Risa here is busy trying to save her town-archive booth by herself. Tell me: did you transfer to Minazuki for the research, or for the quiet?\"",
+    choices: [
+      "Offer to walk down to the river with Risa and help photograph the old clockmaker's shop before sunset.",
+      "Stay with Franzi to inspect the flagship lab equipment and see what the Showcase demo needs.",
+      "Tell them both you'd like to walk around Minazuki Town alone for a bit before dusk.",
+    ],
+  },
+  day1_evening_risa: {
+    speaker: "risa",
+    emotion: "happy",
+    text:
+      "*Amber sunlight skims the shallow river water as Risa raises her vintage film camera toward an old wooden clockmaker's shop across the footbridge. Her hesitation vanishes the moment she looks through the viewfinder.*\n\n" +
+      "**Risa:** \"Everyone comes to Minazuki for the university's labs and grants, which is wonderful. It's just... this clock shop has been here sixty years, and it closes next spring. The student council is talking about cutting my archive booth from Saturday's Showcase because I'm the only member left. Sorry, I shouldn't dump that on you on your first day.\"",
+    choices: [
+      "Tell her it's worth saving and offer to help with the photos and booth.",
+      "Listen kindly, keep it light, and walk her back toward campus before dark.",
+    ],
+  },
+  day1_evening_franzi: {
+    speaker: "franzi",
+    emotion: "thinking",
+    text:
+      "*Tall lab windows glow deep orange over the autumn hills. Franzi sets two mugs of black coffee on the workbench and pulls up a sensor log showing a stubborn calibration drift.*\n\n" +
+      "*Her posture stays effortless, though a faint crease sits between her brows, and a small anime keychain peeks half-tucked out of her laptop sleeve.*\n\n" +
+      "**Franzi:** \"Nothing dramatic. Just a drift curve that refuses to behave before the fellowship committee arrives on Saturday. I have handled worse at two in the morning. You do not need to stay if you are still unpacking, {name}.\"",
+    choices: [
+      "Mention she looks exhausted, point out the keychain with a smile, and offer to help as an equal.",
+      "Focus strictly on the sensor logs and help run a clean diagnostic before heading out.",
+    ],
+  },
+  day1_evening_town: {
+    speaker: "narrator",
+    emotion: "neutral",
+    text:
+      "*Paper lanterns blink on along the riverfront shopping street. A baker spots your canvas bag, assumes you are one of the new researchers from the hill, and presses a warm chestnut bun into your hand.*\n\n" +
+      "*Standing on the wooden footbridge, you can hear the five o'clock university bell rolling down through the valley. Minazuki is small enough that everyone notices a new face, and quiet enough to hear yourself think.*",
+    choices: ["Head back to the dorms, ready for Day 2."],
+  },
+  day2_archive: {
+    speaker: "risa",
+    emotion: "happy",
+    text:
+      "*Morning sunlight stripes a tiny, cozy clubroom stacked with photo albums and rolled town maps. Risa pours roasted green tea while Franzi sits on a folding chair studying a 1974 watershed map—her shoulders half an inch looser here than in the lab.*\n\n" +
+      "**Franzi:** \"Risa's tea is the only quiet corner left on campus before Saturday. Though both of us are out of time: I need a second pair of eyes for lab calibration this afternoon.\"\n\n" +
+      "**Risa:** \"Ah—and I was hoping to photograph the hillside overlook and mount prints before the booth review. Please don't feel pressured, {name}, go wherever sounds more useful.\"",
+    choices: [
+      "Spend the afternoon with Risa photographing the maple hillside and mounting prints.",
+      "Spend the afternoon in the flagship lab debugging the demo drift with Franzi.",
+      "Stay neutral for now and spend the afternoon sorting out your own transfer seminar notes.",
+    ],
+  },
+  day2_afternoon_risa: {
+    speaker: "risa",
+    emotion: "shy",
+    text:
+      "*Crimson maple branches frame the whole valley below: the gleaming research wing on the hill and the quiet tiled roofs along the river. Risa lowers her camera and rests both hands on the wooden rail.*\n\n" +
+      "**Risa:** \"I always apologize first because I feel small next to people like Franzi. She came all the way here and runs a whole lab without blinking. Still... this town kept the university alive for seventy years. If I don't keep the archive booth open, nobody else will.\"",
+    choices: [
+      "Tell her not to apologize for caring, and promise you'll stand behind her booth.",
+      "Listen warmly and walk back down the hill with her as dusk settles.",
+    ],
+  },
+  day2_afternoon_franzi: {
+    speaker: "franzi",
+    emotion: "shy",
+    text:
+      "*After two hours side by side at the workbench, the calibration curve finally settles flat. Franzi leans back against the table and lets out a quiet, unguarded laugh.*\n\n" +
+      "**Franzi:** \"Since you did not treat me like a statue on a pedestal, I will tell you something nobody in this department knows. I did not come to Japan from Germany after my Abitur for grand academic glory. I came because I loved anime, and I wanted to see a real countryside town like the ones on screen. Now everyone expects perfection, and some days it is very tiring to carry alone.\"",
+    choices: [
+      "Meet her honesty warmly—tell her you like the real person behind the perfectionist facade.",
+      "Thank her for trusting you and help pack up the lab notes for Showcase Eve.",
+    ],
+  },
+  day2_afternoon_solo: {
+    speaker: "narrator",
+    emotion: "neutral",
+    text:
+      "*You spend a crisp autumn afternoon walking the ginkgo avenue while wooden festival stalls go up along the courtyard. A local carpenter borrows your hand to square a banner frame and tells you half the town turns out for Saturday's Showcase.*\n\n" +
+      "*By the time the sky turns copper, you know tomorrow morning's choice is waiting.*",
+    choices: ["Walk back to the main noticeboard as evening lanterns light up."],
+  },
+  day2_eve: {
+    speaker: "franzi",
+    emotion: "thinking",
+    text:
+      "*Dusk lanterns glow under the ginkgo trees beside the main noticeboard. Both Risa and Franzi stand quietly in front of the final Showcase timetable.*\n\n" +
+      "*The Local Archive booth inspection and the Flagship Lab fellowship demo are scheduled for the exact same morning hour tomorrow.*\n\n" +
+      "**Risa:** \"I'll be fine on my own, really...\" *(her fingers tighten around her camera strap.)*\n\n" +
+      "**Franzi:** \"You owe neither of us anything, {name}. Choose where you actually want to be tomorrow morning.\"",
+    choices: [
+      "Stand with Risa tomorrow morning and help save her town-archive booth.",
+      "Stand with Franzi tomorrow morning and run the flagship lab demo together.",
+      "Choose neither track—attend the Showcase independently and cheer them both on.",
+    ],
+  },
+  day3_risa_showcase: {
+    speaker: "risa",
+    emotion: "happy",
+    text:
+      "*Saturday morning hums with festival footsteps. When a skeptical council member asks why a tiny photo club deserves prime floor space next to the engineering labs, Risa takes a steady breath, glances at you, and speaks without a single apology.*\n\n" +
+      "*Within an hour, visitors crowd around the 1970s river prints—including the old clockmaker, and even Franzi stopping by with an approving nod. The booth is saved.*\n\n" +
+      "**Risa:** \"We actually did it, {name}. Once the afternoon crowd thins out... would you walk down to the river with me?\"",
+    choices: ["Walk down to the sunset riverbank with Risa."],
+  },
+  ending_risa: {
+    speaker: "risa",
+    emotion: "shy",
+    text:
+      "*Gold-and-amber sunset light ripples across Minazuki River as the five o'clock university bell drifts down from the hill. Risa holds out a fresh glossy print: the station plaza from your first morning, with a tiny maple leaf caught in the corner.*\n\n" +
+      "**Risa:** \"I'm not going to say sorry this time. I'm really glad you transferred here, {name}. If you decide to stay in Minazuki... I want to keep walking this town beside you.\"\n\n" +
+      "*For the first time since leaving Tokyo, you realize you are not looking for an exit anymore.*",
+    choices: [],
+  },
+  day3_franzi_showcase: {
+    speaker: "franzi",
+    emotion: "happy",
+    text:
+      "*The flagship lab is packed with visiting faculty. Midway through the live demonstration, a sensor spike threatens to derail the readout. Instead of trying to hide it alone, Franzi catches your eye and gives a small, trusting nod.*\n\n" +
+      "*You bring the backup calibration online in seconds while she guides the committee through the data without missing a beat. The fellowship is hers.*\n\n" +
+      "**Franzi:** \"Skip the faculty reception with me, {name}. I want fresh air and a walk up to the hillside overlook before twilight.\"",
+    choices: ["Skip the reception and walk up to the hillside overlook with Franzi."],
+  },
+  ending_franzi: {
+    speaker: "franzi",
+    emotion: "shy",
+    text:
+      "*Violet-and-gold twilight settles over Minazuki Valley, campus lanterns flickering on below the maple ridge. Without her lab coat or clipboard, Franzi laughs softly as she names the exact slice-of-life anime that convinced her to move to Japan after her Abitur.*\n\n" +
+      "**Franzi:** \"I spent years trying to prove I belonged here by never needing anyone. Thank you for not letting me stay on that pedestal, {name}. Stay beside me this semester—not as my assistant. Just as yourself.\"",
+    choices: [],
+  },
+  day3_solo_showcase: {
+    speaker: "risa",
+    emotion: "happy",
+    text:
+      "*Bright autumn sunlight fills the courtyard as the Showcase gets underway. You split the afternoon on your own footing: helping Risa steady a display board as visitors gather around her town photos, then slipping into the back of the flagship lab in time to see Franzi nail her fellowship Q&A.*\n\n" +
+      "*As dusk lanterns sway over the ginkgo avenue, both of them find you by the chestnut stall.*",
+    choices: ["Share warm roasted chestnuts under the evening lanterns with both of them."],
+  },
+  ending_solo: {
+    speaker: "franzi",
+    emotion: "happy",
+    text:
+      "*Lanterns sway beneath the golden ginkgo leaves as the Showcase winds down. Risa raises her film camera for one last group shot; Franzi lifts a paper cup of hot apple cider in a quiet toast.*\n\n" +
+      "**Franzi:** \"To a transfer student who managed not to get recruited by either of us on his first week.\"\n\n" +
+      "**Risa:** \"Just promise you'll still visit the archive room for tea sometimes, {name}!\"\n\n" +
+      "*The five o'clock bell echoes across the valley, and Minazuki finally feels like home.*",
+    choices: [],
+  },
+};
+
+function cleanName(raw, fallback = "Ren") {
+  const s = String(raw || "").replace(/\s+/g, " ").trim();
+  return /^[\p{L}\p{N} .'’_-]{1,24}$/u.test(s) && /[\p{L}\p{N}]/u.test(s) ? s : fallback;
+}
+
+function readLocal(key) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocal(key, val) {
+  try {
+    localStorage.setItem(key, JSON.stringify(val));
+  } catch {}
+}
+
+function removeLocal(key) {
+  try {
+    localStorage.removeItem(key);
+  } catch {}
+}
+
+/**
+ * Creates an in-browser Story mode controller for `demo/local-socket.js`.
+ * @param {{ storiesPromise: Promise<any[]>; packsPromise: Promise<Record<string, any>>; storyAssetsPromise?: Promise<{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null }>; out: (msg: any) => void }} opts
+ */
+export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromise = Promise.resolve({ backgrounds: {}, endings: {}, protagonist: null }), out }) {
+  let manifests = [];
+  let packs = {};
+  /** @type {{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null }} */
+  let storyAssets = { backgrounds: {}, endings: {}, protagonist: null };
+  let ready = false;
+  let activeManifest = null;
+  let state = null;
+
+  async function ensureLoaded() {
+    if (ready) return;
+    [manifests, packs, storyAssets] = await Promise.all([storiesPromise, packsPromise, storyAssetsPromise]);
+    ready = true;
+  }
+
+  function storageKey(storyId, slot) {
+    return `demoStory:${storyId}:${slot}`;
+  }
+
+  function listSlots(storyId) {
+    const slots = [];
+    for (const slot of ["slot-1", "slot-2", "slot-3"]) {
+      const saved = readLocal(storageKey(storyId, slot));
+      if (!saved) continue;
+      slots.push({
+        slot,
+        label: slot.replace(/^slot-/, "Slot "),
+        protagonistName: saved.protagonistName,
+        day: saved.day,
+        timeOfDay: saved.timeOfDay,
+        locationName: saved.locationName,
+        beatId: saved.beatId,
+        ending: saved.ending ?? null,
+        updatedAt: saved.updatedAt ?? Date.now(),
+      });
+    }
+    return slots;
+  }
+
+  function resolveSprite(packName, emotion) {
+    const info = packs[packName];
+    if (!info) return null;
+    const emo = info.emotions?.[emotion] || info.emotions?.neutral;
+    return emo?.idle || null;
+  }
+
+  function resolveSpriteAnims(packName, emotion) {
+    const info = packs[packName];
+    if (!info) return { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null };
+    const emo = info.emotions?.[emotion] || info.emotions?.neutral;
+    const neutral = info.emotions?.neutral;
+    const altKey = emotion === "thinking" ? "neutral" : "thinking";
+    const altEmo = info.emotions?.[altKey];
+    return {
+      imageUrl: emo?.idle || null,
+      blinkUrl: emo?.blink || neutral?.blink || null,
+      talkUrls: Array.isArray(emo?.talk) && emo.talk.length ? emo.talk : Array.isArray(neutral?.talk) ? neutral.talk : [],
+      altUrl: altEmo?.idle && altEmo.idle !== emo?.idle ? altEmo.idle : null,
+    };
+  }
+
+  function buildBeatTurn(manifest, beat, protagonistName) {
+    const script = SCRIPTED_BEATS[beat.id];
+    const speaker = script?.speaker ?? beat.cast[0]?.id ?? "narrator";
+    const emotion = script?.emotion ?? beat.cast[0]?.emotion ?? "neutral";
+    const char = manifest.characters.find((c) => c.id === speaker);
+    const speakerName = char ? char.name : speaker === "protagonist" ? protagonistName : "Narrator";
+    const text = (script?.text ?? beat.summary).replaceAll("{name}", protagonistName);
+    const loc = manifest.locations[beat.locationId] ?? { name: beat.locationId };
+    return {
+      role: "story",
+      speaker,
+      speakerName,
+      emotion,
+      text,
+      beatId: beat.id,
+      day: beat.day,
+      timeOfDay: beat.timeOfDay,
+      locationName: loc.name,
+      timestamp: Date.now(),
+    };
+  }
+
+  function toClientState() {
+    if (!activeManifest || !state) return null;
+    const beat = activeManifest.beats.find((b) => b.id === state.beatId) ?? activeManifest.beats[0];
+    const script = SCRIPTED_BEATS[beat.id];
+    const loc = activeManifest.locations[beat.locationId] ?? { name: beat.locationId };
+    const choices = (beat.branches || []).map((br, idx) => ({
+      index: idx,
+      label: script?.choices?.[idx] || br.intent,
+    }));
+    const cast = (state.cast || []).map((m) => {
+      const char = activeManifest.characters.find((c) => c.id === m.id);
+      const anim = char ? resolveSpriteAnims(char.pack, m.emotion) : { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null };
+      return {
+        id: m.id,
+        name: char?.name ?? m.id,
+        slot: m.slot,
+        emotion: m.emotion,
+        speaking: state.speaker === m.id,
+        ...anim,
+      };
+    });
+    const bgs = storyAssets?.backgrounds?.[activeManifest.id] || [];
+    const bgUrl = loc.bg && bgs.includes(loc.bg) ? `stories/${encodeURIComponent(activeManifest.id)}/backgrounds/${encodeURIComponent(loc.bg)}.webp` : null;
+    const ends = storyAssets?.endings?.[activeManifest.id] || [];
+    const endingImageUrl =
+      state.ending && ends.includes(state.ending.id)
+        ? `stories/${encodeURIComponent(activeManifest.id)}/endings/${encodeURIComponent(state.ending.id)}.webp`
+        : null;
+    return {
+      storyId: activeManifest.id,
+      title: activeManifest.title,
+      subtitle: activeManifest.subtitle,
+      protagonistName: state.protagonistName,
+      castNames: (activeManifest.characters ?? []).map((c) => c.name),
+      settingLine: [activeManifest.setting?.town, activeManifest.setting?.university].filter(Boolean).join(" & "),
+      protagonistImageUrl: resolveSprite(activeManifest.protagonist.pack, "neutral") || storyAssets?.protagonist || null,
+      beatId: state.beatId,
+      day: state.day,
+      timeOfDay: state.timeOfDay,
+      locationName: loc.name,
+      bgUrl,
+      bgPlaceholder: bgUrl ? null : (loc.placeholderGradient ?? null),
+      cast,
+      speaker: state.speaker,
+      speakerName: state.speakerName,
+      emotion: state.emotion,
+      affection: { ...state.affection },
+      flags: [...state.flags],
+      improvTurns: 0,
+      maxImprovTurns: activeManifest.maxImprovTurns,
+      divergenceScore: 0,
+      divergenceThreshold: activeManifest.divergenceThreshold,
+      suggestWorkMode: false,
+      ending: state.ending,
+      endingImageUrl,
+      turns: state.turns,
+      busy: false,
+      slots: listSlots(activeManifest.id),
+      choices,
+      demoMode: true,
+      demoDownloadUrl: DOWNLOAD_URL,
+    };
+  }
+
+  function getCatalog() {
+    return manifests.map((m) => {
+      const auto = readLocal(storageKey(m.id, "auto"));
+      return {
+        id: m.id,
+        title: m.title,
+        subtitle: m.subtitle,
+        blurb: m.blurb,
+        defaultProtagonistName: m.protagonist.defaultName,
+        protagonistPack: m.protagonist.pack,
+        characters: m.characters.map((c) => ({ id: c.id, name: c.name, pack: c.pack, role: c.role })),
+        source: "bundled",
+        hasAutoSave: Boolean(auto),
+        autoSaveSummary: auto
+          ? {
+              slot: "auto",
+              label: "Auto-save",
+              protagonistName: auto.protagonistName,
+              day: auto.day,
+              timeOfDay: auto.timeOfDay,
+              locationName: auto.locationName,
+              beatId: auto.beatId,
+              ending: auto.ending ?? null,
+              updatedAt: auto.updatedAt ?? Date.now(),
+            }
+          : null,
+        slots: listSlots(m.id),
+        coverBg: null,
+      };
+    });
+  }
+
+  function emitCatalog() {
+    out({ type: "story-catalog", stories: getCatalog() });
+  }
+
+  function emitState() {
+    const view = toClientState();
+    if (view) out({ type: "story-state", state: view });
+  }
+
+  function enterBeat(manifest, prevState, beatId) {
+    const beat = manifest.beats.find((b) => b.id === beatId) ?? manifest.beats[0];
+    const loc = manifest.locations[beat.locationId] ?? { name: beat.locationId };
+    const turn = buildBeatTurn(manifest, beat, prevState.protagonistName);
+    const cast = beat.cast.map((m) => ({
+      ...m,
+      emotion: m.id === turn.speaker ? turn.emotion : m.emotion,
+    }));
+    const next = {
+      ...prevState,
+      beatId: beat.id,
+      day: beat.day,
+      timeOfDay: beat.timeOfDay,
+      locationId: beat.locationId,
+      locationName: loc.name,
+      cast,
+      speaker: turn.speaker,
+      speakerName: turn.speakerName,
+      emotion: turn.emotion,
+      ending: beat.ending ?? null,
+      turns: [...prevState.turns, turn],
+      updatedAt: Date.now(),
+    };
+    writeLocal(storageKey(manifest.id, "auto"), next);
+    return next;
+  }
+
+  return {
+    async handle(msg) {
+      if (!msg || typeof msg.type !== "string" || !msg.type.startsWith("story-")) return false;
+      await ensureLoaded();
+
+      if (msg.type === "story-catalog") {
+        emitCatalog();
+        if (activeManifest && state) emitState();
+        return true;
+      }
+
+      if (msg.type === "story-start" && typeof msg.storyId === "string") {
+        const m = manifests.find((x) => x.id === msg.storyId);
+        if (!m) {
+          out({ type: "story-error", message: `Story "${msg.storyId}" is not available in the demo.` });
+          return true;
+        }
+        activeManifest = m;
+        const affection = {};
+        for (const c of m.characters) affection[c.id] = 0;
+        const base = {
+          storyId: m.id,
+          protagonistName: cleanName(msg.protagonistName, m.protagonist.defaultName),
+          beatId: m.startBeat,
+          day: 1,
+          timeOfDay: "Morning",
+          locationId: "",
+          locationName: "",
+          cast: [],
+          speaker: "narrator",
+          speakerName: "Narrator",
+          emotion: "neutral",
+          affection,
+          flags: [],
+          ending: null,
+          turns: [],
+          updatedAt: Date.now(),
+        };
+        state = enterBeat(m, base, m.startBeat);
+        emitState();
+        emitCatalog();
+        return true;
+      }
+
+      if (msg.type === "story-resume" && typeof msg.storyId === "string") {
+        const m = manifests.find((x) => x.id === msg.storyId);
+        const slot = typeof msg.slot === "string" && msg.slot ? msg.slot : "auto";
+        const saved = m ? readLocal(storageKey(m.id, slot)) : null;
+        if (!m || !saved) {
+          out({ type: "story-error", message: "That saved game could not be found." });
+          return true;
+        }
+        activeManifest = m;
+        state = saved;
+        writeLocal(storageKey(m.id, "auto"), state);
+        emitState();
+        return true;
+      }
+
+      if (msg.type === "story-choose" && typeof msg.index === "number") {
+        if (!activeManifest || !state) return true;
+        const beat = activeManifest.beats.find((b) => b.id === state.beatId);
+        const branch = beat?.branches?.[msg.index];
+        if (!beat || !branch) return true;
+        const script = SCRIPTED_BEATS[beat.id];
+        const chosenText = script?.choices?.[msg.index] || branch.intent;
+        const loc = activeManifest.locations[beat.locationId] ?? { name: beat.locationId };
+        const nextAffection = { ...state.affection };
+        if (branch.affection) {
+          for (const [k, v] of Object.entries(branch.affection)) {
+            if (typeof v === "number") nextAffection[k] = (nextAffection[k] ?? 0) + v;
+          }
+        }
+        const nextFlags = [...state.flags];
+        if (Array.isArray(branch.setFlags)) {
+          for (const f of branch.setFlags) if (!nextFlags.includes(f)) nextFlags.push(f);
+        }
+        const withChoice = {
+          ...state,
+          affection: nextAffection,
+          flags: nextFlags,
+          turns: [
+            ...state.turns,
+            {
+              role: "player",
+              speaker: "protagonist",
+              speakerName: state.protagonistName,
+              emotion: "neutral",
+              text: chosenText,
+              beatId: beat.id,
+              day: beat.day,
+              timeOfDay: beat.timeOfDay,
+              locationName: loc.name,
+              timestamp: Date.now(),
+            },
+          ],
+        };
+        state = enterBeat(activeManifest, withChoice, branch.nextBeat);
+        emitState();
+        emitCatalog();
+        return true;
+      }
+
+      if (msg.type === "story-save" && typeof msg.slot === "string") {
+        if (!activeManifest || !state || !/^slot-[1-3]$/.test(msg.slot)) return true;
+        writeLocal(storageKey(activeManifest.id, msg.slot), state);
+        emitState();
+        emitCatalog();
+        return true;
+      }
+
+      if (msg.type === "story-delete-save" && typeof msg.storyId === "string" && typeof msg.slot === "string") {
+        if (/^slot-[1-3]$/.test(msg.slot)) {
+          removeLocal(storageKey(msg.storyId, msg.slot));
+          emitState();
+          emitCatalog();
+        }
+        return true;
+      }
+
+      return true;
+    },
+  };
+}

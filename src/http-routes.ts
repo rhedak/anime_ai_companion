@@ -34,6 +34,12 @@ export interface HttpDeps {
    * Null falls through to the pack's own neutral picture, which is what a folder without a preview uses.
    */
   packThumb?(name: string): Promise<{ body: Buffer; mime: string } | null>;
+  /** Resolves a Story mode scene background image path, or null when not present. */
+  storyBg?(storyId: string, bgId: string): string | null;
+  /** Resolves a Story mode bundled protagonist portrait image path, or null when not present. */
+  storyProtagonist?(storyId: string): string | null;
+  /** Resolves a Story mode ending key illustration (CG) image path, or null when not present. */
+  storyEnding?(storyId: string, endingId: string): string | null;
 }
 
 /** The full pack studio's own page and script (docs/pack-studio.md): this computer only. */
@@ -196,6 +202,54 @@ export function createRequestHandler(deps: HttpDeps): (req: IncomingMessage, res
       }
       res.writeHead(200, { "content-type": "image/webp", "cache-control": "no-cache", ...headers });
       res.end(small);
+      return;
+    }
+    const storyBg = /^\/story-bg\/([^/]+)\/([^/]+)$/.exec(path);
+    if (storyBg) {
+      let storyId = "", bgId = "";
+      try {
+        [storyId, bgId] = [decodeURIComponent(storyBg[1]), decodeURIComponent(storyBg[2])];
+      } catch {}
+      const resolved = deps.storyBg?.(storyId, bgId) ?? null;
+      const body = resolved ? await readFile(resolved).catch(() => null) : null;
+      if (!resolved || !body) {
+        res.writeHead(404).end("Not found");
+        return;
+      }
+      res.writeHead(200, { "content-type": frameMime(resolved), "cache-control": "no-cache", ...headers });
+      res.end(body);
+      return;
+    }
+    const storyEnd = /^\/story-ending\/([^/]+)\/([^/]+)$/.exec(path);
+    if (storyEnd) {
+      let storyId = "", endingId = "";
+      try {
+        [storyId, endingId] = [decodeURIComponent(storyEnd[1]), decodeURIComponent(storyEnd[2])];
+      } catch {}
+      const resolved = deps.storyEnding?.(storyId, endingId) ?? null;
+      const body = resolved ? await readFile(resolved).catch(() => null) : null;
+      if (!resolved || !body) {
+        res.writeHead(404).end("Not found");
+        return;
+      }
+      res.writeHead(200, { "content-type": frameMime(resolved), "cache-control": "no-cache", ...headers });
+      res.end(body);
+      return;
+    }
+    const storyProtag = /^\/story-protagonist\/([^/]+)$/.exec(path);
+    if (storyProtag) {
+      let storyId = "";
+      try {
+        storyId = decodeURIComponent(storyProtag[1]);
+      } catch {}
+      const resolved = deps.storyProtagonist?.(storyId) ?? null;
+      const body = resolved ? await readFile(resolved).catch(() => null) : null;
+      if (!resolved || !body) {
+        res.writeHead(404).end("Not found");
+        return;
+      }
+      res.writeHead(200, { "content-type": frameMime(resolved), "cache-control": "no-cache", ...headers });
+      res.end(body);
       return;
     }
     const frame = /^\/frames\/([^/]+)\/([^/]+)$/.exec(path);

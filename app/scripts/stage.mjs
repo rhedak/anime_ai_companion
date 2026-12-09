@@ -19,7 +19,7 @@ const appDir = join(stage, "anaico-app");
 mkdirSync(appDir, { recursive: true });
 
 // 1. The app: no tests, site, demo, trailer, docs, or the user's data/. Not named "app": Electron would take resources/app for its own program.
-for (const item of ["src", "public", "packs", "bin", "persona.md", "persona-work.md", "emotions.json", "package.json", "package-lock.json", "LICENSE"]) {
+for (const item of ["src", "public", "packs", "stories", "bin", "persona.md", "persona-work.md", "emotions.json", "package.json", "package-lock.json", "LICENSE"]) {
   cpSync(join(root, item), join(appDir, item), { recursive: true });
 }
 run(npm, ["ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"], appDir);

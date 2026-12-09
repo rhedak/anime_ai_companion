@@ -51,6 +51,7 @@
         <div class="seg-group" role="group" aria-label="Mode">
           <button id="mode-chat" class="seg on" title="Just chat: no tools">Chat</button>
           <button id="mode-work" class="seg" title="Let her work in a project folder; you approve each action">Work</button>
+          <button id="mode-story" class="seg" title="Visual-novel Story mode">Story</button>
         </div>
         <button id="view" type="button" class="icon" aria-pressed="false" title="Put her behind the chat" aria-label="Put her behind the chat">
           <svg class="view-split" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 12h16"/></svg>
@@ -141,6 +142,120 @@
         </div>
       </form>
       <div id="meter" class="meter" hidden></div>
+    </section>
+
+    <section id="story-shell" class="story-shell" hidden aria-label="Story mode">
+      <header class="story-bar">
+        <div class="seg-group" role="group" aria-label="Mode">
+          <button id="story-exit-chat" class="seg" title="Return to Chat mode">Chat</button>
+          <button id="story-exit-work" class="seg" title="Switch to Work mode">Work</button>
+          <button class="seg on" aria-current="page">Story</button>
+        </div>
+        <div id="story-hud" class="story-hud">Choose a scenario</div>
+        <div class="story-bar-actions">
+          <button id="story-open-picker" type="button" class="ghost">Stories</button>
+          <button id="story-toggle-slots" type="button" class="ghost">Save / Load</button>
+          <button id="story-toggle-portrait" type="button" class="ghost" aria-pressed="true" title="Show or hide protagonist portrait">Portrait</button>
+          <button id="story-toggle-status" type="button" class="ghost" title="Inspect affection, flags, and beat">Status</button>
+        </div>
+      </header>
+
+      <div id="story-error" class="story-error" role="alert" hidden></div>
+
+      <div id="story-picker" class="story-picker">
+        <div class="story-picker-inner">
+          <h2>Story mode</h2>
+          <p class="story-picker-lead">Pick a scenario to play. Type your choices freely in your own words.</p>
+          <div id="story-picker-list" class="story-picker-list"></div>
+        </div>
+      </div>
+
+      <div id="story-stage" class="story-stage" hidden>
+        <div id="story-bg" class="story-bg"></div>
+        <div id="story-cg" class="story-cg" hidden><img id="story-cg-img" alt=""></div>
+        <div id="story-sprites" class="story-sprites"></div>
+
+        <div id="story-loading" class="story-loading" role="status" aria-live="polite" aria-busy="true" hidden>
+          <div class="story-loading-card">
+            <span class="story-loading-spinner" aria-hidden="true"></span>
+            <span id="story-loading-label" class="story-loading-label">Writing scene…</span>
+          </div>
+        </div>
+
+        <div class="story-side">
+          <div id="story-ending-banner" class="story-banner" hidden>
+            <span id="story-ending-title"></span>
+            <div class="story-banner-btns">
+              <button id="story-credits-open" type="button" class="ghost">Watch credits</button>
+              <button id="story-ending-picker" type="button" class="primary">Choose another story</button>
+            </div>
+          </div>
+
+          <div id="story-work-handoff" class="story-banner story-banner-work" hidden>
+            <span>You have diverged far from this scenario. Switch to Work mode to design your own custom scenario in <code>data/stories/</code>?</span>
+            <div class="story-banner-btns">
+              <button id="story-handoff-btn" type="button" class="primary">Design in Work mode</button>
+              <button id="story-handoff-dismiss" type="button" class="ghost">Keep playing</button>
+            </div>
+          </div>
+
+          <div class="story-dock">
+            <div id="story-protagonist" class="story-protagonist" hidden>
+              <img id="story-protagonist-img" alt="" hidden>
+              <div id="story-protagonist-placeholder" class="story-protagonist-placeholder" hidden aria-hidden="true">
+                <svg viewBox="0 0 64 64" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="23" r="11"/><path d="M14 54c2-11 9-17 18-17s16 6 18 17"/></svg>
+              </div>
+              <span id="story-protagonist-name" class="story-protagonist-name"></span>
+            </div>
+            <div class="story-dialogue">
+              <div id="story-text" class="story-feed" role="log" aria-live="polite"></div>
+              <div class="story-composer">
+                <div id="story-choices" class="story-choices" hidden></div>
+                <div id="story-demo-note" class="story-demo-note" hidden></div>
+                <form id="story-form" class="story-form">
+                  <input id="story-input" type="text" placeholder="Type what you say or do…" autocomplete="off">
+                  <button id="story-send" type="submit" class="primary">Send</button>
+                  <button id="story-stop" type="button" class="ghost" hidden>Stop</button>
+                </form>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <aside id="story-log-drawer" class="story-drawer" hidden>
+        <div class="story-drawer-head">
+          <h3>Story log</h3>
+          <button id="story-log-close" type="button" class="ghost">Close</button>
+        </div>
+        <div id="story-log-list" class="story-drawer-body"></div>
+      </aside>
+
+      <aside id="story-slots-drawer" class="story-drawer" hidden>
+        <div class="story-drawer-head">
+          <h3>Save / Load</h3>
+          <button id="story-slots-close" type="button" class="ghost">Close</button>
+        </div>
+        <div id="story-slots-list" class="story-drawer-body"></div>
+      </aside>
+
+      <aside id="story-status-drawer" class="story-drawer" hidden>
+        <div class="story-drawer-head">
+          <h3>Scenario status</h3>
+          <button id="story-status-close" type="button" class="ghost">Close</button>
+        </div>
+        <pre id="story-status-body" class="story-drawer-body story-status-pre"></pre>
+      </aside>
+
+      <div id="story-credits" class="story-credits" hidden role="dialog" aria-label="Ending credits">
+        <img id="story-credits-bg" class="story-credits-bg" alt="">
+        <div class="story-credits-scrim"></div>
+        <div id="story-credits-track" class="story-credits-track"></div>
+        <div class="story-credits-actions">
+          <button id="story-credits-close" type="button" class="ghost">Back to scene</button>
+          <button id="story-credits-picker" type="button" class="primary">Choose another story</button>
+        </div>
+      </div>
     </section>
   </main>
   <script type="module" src="app.js"></script>
