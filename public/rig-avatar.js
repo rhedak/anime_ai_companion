@@ -16,6 +16,7 @@ uniform float uOrbitYaw;     // exploded view horizontal orbit
 
 uniform vec2 uPivot;         // layer pivot in UV [0..1]
 uniform vec2 uHeadPivot;     // head pivot in UV [0..1]
+uniform float uHeadOffsetY;  // optional vertical seat offset for head-attached layers
 uniform float uDepth;        // layer 2.5D depth (-0.35 back_hair .. +0.26 bangs)
 uniform int uGroup;          // 0=body, 1=head, 2=eyes, 3=iris, 4=mouth, 5=brow
 
@@ -86,6 +87,7 @@ void main() {
     hp.x += yaw * (0.042 * uDepth + 0.004);
     hp.y += pitch * (0.036 * uDepth + 0.004);
     p = uHeadPivot + hp;
+    p.y += uHeadOffsetY;
   }
 
   // For iris clipping, store clip UV in unshifted sclera texture space.
@@ -310,7 +312,7 @@ export function createRigAvatar(host, onError = (err) => console.error("rig avat
     uniforms = {
       uCanvasScale: u("uCanvasScale"), uCameraPan: u("uCameraPan"), uCameraZoom: u("uCameraZoom"),
       uExplode: u("uExplode"), uOrbitYaw: u("uOrbitYaw"),
-      uPivot: u("uPivot"), uHeadPivot: u("uHeadPivot"), uDepth: u("uDepth"), uGroup: u("uGroup"),
+      uPivot: u("uPivot"), uHeadPivot: u("uHeadPivot"), uHeadOffsetY: u("uHeadOffsetY"), uDepth: u("uDepth"), uGroup: u("uGroup"),
       uBreath: u("uBreath"), uHeadPose: u("uHeadPose"), uSway: u("uSway"), uSwayWeight: u("uSwayWeight"),
       uOffset: u("uOffset"), uScale: u("uScale"), uRot: u("uRot"),
       uTex: u("uTex"), uClipTex: u("uClipTex"), uHasClip: u("uHasClip"),
@@ -488,6 +490,7 @@ export function createRigAvatar(host, onError = (err) => console.error("rig avat
     gl.uniform1f(uniforms.uExplode, cam.explode);
     gl.uniform1f(uniforms.uOrbitYaw, cam.orbitYaw);
     gl.uniform2f(uniforms.uHeadPivot, rig.headPivot[0], rig.headPivot[1]);
+    gl.uniform1f(uniforms.uHeadOffsetY, rig.headOffsetY ?? 0);
     gl.uniform1f(uniforms.uBreath, breath);
     gl.uniform3f(uniforms.uHeadPose, cur.yaw, cur.pitch, cur.roll);
     gl.uniform2f(uniforms.uCheekL, 0.445, 0.242);

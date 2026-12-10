@@ -68,6 +68,8 @@ export interface PackRig {
   width: number;
   height: number;
   headPivot: [number, number];
+  /** Optional vertical UV offset applied to all head-attached layers to seat the head on the neck. */
+  headOffsetY?: number;
   layers: PackRigLayer[];
 }
 
@@ -459,9 +461,10 @@ async function readRig(folder: string, files: Map<string, { path: string; mtimeM
     }
     layers.push({ id, file: key, z, group, depth, pivot, ...(clipTo ? { clipTo } : {}), ...(spring ? { spring } : {}), ...(item.hidden ? { hidden: true } : {}) });
   }
+  const headOffsetY = num(raw.headOffsetY, -0.1, 0.1);
   if (!layers.length) return undefined;
   for (const [k, v] of stagedFiles) files.set(k, v);
-  return { version: 1, width, height, headPivot, layers };
+  return { version: 1, width, height, headPivot, ...(headOffsetY !== null ? { headOffsetY } : {}), layers };
 }
 
 export function packInfo(pack: FramePack, staticBase?: string): PackInfo {
