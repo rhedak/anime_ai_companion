@@ -51,12 +51,16 @@ export interface StoryBranch {
   label?: string;
 }
 
-/** A beat written out for playing without a brain: the scene's text, who says it, and variants for flags and affection. */
+/**
+ * A beat written out for playing without a brain: the scene's text, who says it, variants for flags and affection (the first that holds
+ * replaces the text), and `also`: lines added to whichever text is shown, one for each condition that holds.
+ */
 export interface StoryScript {
   speaker?: string;
   emotion?: StoryEmotion;
   text: string;
   variants?: Array<{ requires?: StoryCondition; speaker?: string; emotion?: StoryEmotion; text: string }>;
+  also?: Array<{ requires?: StoryCondition; before?: boolean; text: string }>;
 }
 
 /** An ending the story can reach from any beat, when the player does what `when` describes. */
@@ -254,8 +258,17 @@ function normalizeScript(v: unknown): StoryScript | undefined {
   const variants = records(v.variants)
     .filter((x) => str(x.text).trim())
     .map((x) => ({ requires: normalizeCondition(x.requires), speaker: speaker(x.speaker), emotion: emotion(x.emotion), text: str(x.text) }));
+  const also = records(v.also)
+    .filter((x) => str(x.text).trim())
+    .map((x) => ({ requires: normalizeCondition(x.requires), before: x.before === true || undefined, text: str(x.text) }));
   if (!str(v.text).trim()) return undefined;
-  return { speaker: speaker(v.speaker), emotion: emotion(v.emotion), text: str(v.text), variants: variants.length ? variants : undefined };
+  return {
+    speaker: speaker(v.speaker),
+    emotion: emotion(v.emotion),
+    text: str(v.text),
+    variants: variants.length ? variants : undefined,
+    also: also.length ? also : undefined,
+  };
 }
 
 /** Whether a choice's or an anytime ending's condition holds now. No condition always holds. (Shared with the browser demo.) */

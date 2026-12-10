@@ -75,6 +75,9 @@ and the first whose `requires` holds is shown, so one beat can read differently 
   "variants": [ { "requires": { "flags": ["flying_race"] }, "text": "..." } ] }
 ```
 
+`script.also` is a list of extra lines, each with its own `requires` and `text`. Every line whose condition holds is added after the scene's
+text, or before it with `"before": true`, so a reaction to a past choice is written once instead of in a variant for every combination.
+
 The full app gives the brain the `summary` and ignores `script`; the choices and their conditions are the same in both.
 
 ### Other settings

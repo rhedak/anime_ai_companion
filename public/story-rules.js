@@ -46,7 +46,8 @@ export function whenLabel(item) {
 }
 
 /**
- * The written-out scene of a beat for playing without a brain: the first variant whose condition holds, else the beat's own `script`.
+ * The written-out scene of a beat for playing without a brain: the first variant whose condition holds, else the beat's own `script`,
+ * with every line of `also` whose condition holds added after it (before it with `before`), each in the order the story lists them.
  * @param {{ script?: any }} beat
  * @param {{ flags: string[]; affection: Record<string, number> }} state
  * @returns {{ speaker?: string; emotion?: string; text: string } | null}
@@ -57,9 +58,10 @@ export function beatScript(beat, state) {
   const variant = Array.isArray(script.variants) ? script.variants.find((v) => v && typeof v.text === "string" && conditionHolds(v.requires, state)) : null;
   const text = variant?.text ?? script.text;
   if (typeof text !== "string" || !text.trim()) return null;
+  const also = Array.isArray(script.also) ? script.also.filter((a) => a && typeof a.text === "string" && a.text.trim() && conditionHolds(a.requires, state)) : [];
   return {
     speaker: typeof (variant?.speaker ?? script.speaker) === "string" ? variant?.speaker ?? script.speaker : undefined,
     emotion: typeof (variant?.emotion ?? script.emotion) === "string" ? variant?.emotion ?? script.emotion : undefined,
-    text,
+    text: [...also.filter((a) => a.before).map((a) => a.text), text, ...also.filter((a) => !a.before).map((a) => a.text)].join("\n\n"),
   };
 }

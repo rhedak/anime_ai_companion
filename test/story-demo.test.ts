@@ -35,7 +35,15 @@ function story() {
         locationId: "hall",
         cast: [{ id: "dra", slot: "center" }],
         summary: "Hall.",
-        script: { text: "Plain text.", variants: [{ requires: { flags: ["kind"] }, text: "Kind text." }] },
+        script: {
+          text: "Plain text.",
+          variants: [{ requires: { flags: ["kind"] }, text: "Kind text." }],
+          also: [
+            { requires: { flags: ["kind"] }, text: "She remembers." },
+            { requires: { flags: ["cold"] }, text: "She does not." },
+            { requires: { minAffection: { dra: 2 } }, before: true, text: "Earlier." },
+          ],
+        },
         branches: [
           { intent: "Together", label: "Go together.", nextBeat: "end", requires: { minAffection: { dra: 2 } } },
           { intent: "Alone", label: "Go alone.", nextBeat: "end", requires: { maxAffection: { dra: 1 } } },
@@ -92,7 +100,7 @@ describe("the demo's Story mode follows a story's own rules", () => {
     assert.equal(s.beatId, "b");
     assert.equal(s.when, "September 1991");
     assert.equal(s.affection.dra, 2);
-    assert.equal(s.turns.at(-1).text, "Kind text.");
+    assert.equal(s.turns.at(-1).text, "Earlier.\n\nKind text.\n\nShe remembers.");
     assert.deepEqual(
       s.choices.map((c: any) => c.label),
       ["Go together."],
