@@ -575,7 +575,10 @@ body.in-story main > .panel { display: none; }
 /* Folded: only the button that brings it back. */
 .story-protagonist.folded { justify-content: flex-end; padding-top: 3px; padding-bottom: 3px; }
 .story-protagonist.folded img, .story-protagonist.folded .story-protagonist-placeholder, .story-protagonist.folded .story-protagonist-text { display: none; }
-.story-view-btn { position: absolute; top: 8px; left: 8px; z-index: 5; padding: 4px 12px; font: inherit; font-size: 12px; color: #f2e6d0; background: rgba(18, 15, 27, 0.7); border: 1px solid var(--story-line); border-radius: 999px; cursor: pointer; }
+.story-view-btns { position: absolute; top: 8px; left: 8px; z-index: 5; display: flex; gap: 6px; }
+.story-view-btn[hidden] { display: none; }
+.story-view-btn[aria-pressed="true"]#story-toggle-voice { background: var(--story-accent); border-color: var(--story-accent); color: #1f1a2d; font-weight: 600; }
+.story-view-btn { padding: 4px 12px; font: inherit; font-size: 12px; color: #f2e6d0; background: rgba(18, 15, 27, 0.7); border: 1px solid var(--story-line); border-radius: 999px; cursor: pointer; }
 .story-stage.text-hidden .story-side { display: none; }
 .story-stage.text-hidden { cursor: pointer; }
 
@@ -599,9 +602,18 @@ body.in-story main > .panel { display: none; }
 .story-choices[hidden] { display: none; }
 .story-choice-btn { text-align: left; padding: 9px 13px; border-radius: var(--radius-md); border: 1px solid var(--story-line); background: rgba(232, 176, 92, 0.08); color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.4; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; }
 .story-choice-btn:hover, .story-choice-btn:focus-visible { background: rgba(232, 176, 92, 0.18); border-color: var(--story-accent); outline: none; }
-.story-next { padding: 10px 13px; border-radius: var(--radius-md); border: 1px solid var(--story-accent); background: rgba(232, 176, 92, 0.16); color: #ffe6bd; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.story-pager { display: flex; gap: 7px; }
+.story-pager:has(.story-next[hidden]) { display: none; }
+.story-auto { flex: none; padding: 10px 14px; border-radius: var(--radius-md); border: 1px solid var(--story-line); background: rgba(232, 176, 92, 0.08); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.story-auto[aria-pressed="true"] { background: var(--story-accent); border-color: var(--story-accent); color: #1f1a2d; font-weight: 600; }
+.story-next { flex: 1; padding: 10px 13px; border-radius: var(--radius-md); border: 1px solid var(--story-accent); background: rgba(232, 176, 92, 0.16); color: #ffe6bd; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
 .story-next[hidden] { display: none; }
 .story-composer.reading .story-choices { display: none; }
+.story-option { font-size: 14px; }
+.story-voice-options { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.story-voice-options[hidden] { display: none; }
+.story-voice-options select { padding: 7px 9px; font: inherit; font-size: 14px; color: var(--text); background: var(--fill-1); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.story-option-hint { margin: 0; font-size: 12px; color: var(--muted); }
 .story-demo-note { font-size: 12px; color: var(--muted); line-height: 1.45; }
 .story-demo-note a { color: var(--story-accent); }
 .story-notice { margin: 0 0 10px; font-size: 12px; color: var(--muted); line-height: 1.45; }
@@ -623,7 +635,8 @@ body.in-story main > .panel { display: none; }
   .story-entry-body em, .story-notice { color: #e4dff0; }
   .story-entry.player, .story-scene-divider { background: rgba(25, 22, 36, 0.8); }
   .story-composer { background: transparent; border-top: none; }
-  .story-choice-btn, .story-form input, .story-next { background: rgba(22, 19, 33, 0.82); }
+  .story-choice-btn, .story-form input, .story-next, .story-auto { background: rgba(22, 19, 33, 0.82); }
+  .story-auto[aria-pressed="true"] { background: var(--story-accent); }
   .story-protagonist { background: rgba(18, 15, 27, 0.82); }
 }
 /* A phone held upright: one slim row on top (the buttons in a menu), and the characters framed closer, from the head down.

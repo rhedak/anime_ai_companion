@@ -29,6 +29,7 @@ const studio = createStudio({
 });
 const storyUI = createStoryUI({
   send: (msg) => ws?.send(JSON.stringify(msg)),
+  voice: () => voice, // made further down; asked for only when the story is read aloud
   onExit: (target) => {
     document.body.classList.remove("in-story");
     storyUI.exit();

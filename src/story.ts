@@ -17,6 +17,8 @@ export interface StoryCharacter {
   age: number;
   personality: string;
   voice: string;
+  /** How high Story mode's read-aloud voice speaks them, 0.5 to 1.5 (1 is the voice's own). */
+  speechPitch?: number;
 }
 
 export interface StoryCastMember {
@@ -295,6 +297,7 @@ export function normalizeStory(raw: unknown, id: string): StoryManifest | null {
       age: num(c.age, 0),
       personality: str(c.personality),
       voice: str(c.voice),
+      speechPitch: Math.min(1.5, Math.max(0.5, num(c.speechPitch, 1))),
     }));
   const locations: StoryManifest["locations"] = {};
   for (const [key, value] of Object.entries(isRecord(raw.locations) ? raw.locations : {})) {

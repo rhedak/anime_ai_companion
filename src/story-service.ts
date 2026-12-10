@@ -56,6 +56,7 @@ export interface StoryClientState {
   title: string;
   subtitle?: string;
   protagonistName: string;
+  speechPitch?: Record<string, number>;
   /** For the credits roll. */
   castNames: string[];
   settingLine: string;
@@ -210,6 +211,7 @@ export function createStoryService(deps: StoryServiceDeps) {
       subtitle: manifest.subtitle,
       protagonistName: state.protagonistName,
       castNames: manifest.characters.map((c) => c.name),
+      speechPitch: Object.fromEntries(manifest.characters.map((c) => [c.name, c.speechPitch ?? 1])),
       settingLine: [manifest.setting.town, manifest.setting.university].filter(Boolean).join(" & "),
       protagonistImageUrl,
       beatId: state.beatId,

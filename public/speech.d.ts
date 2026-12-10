@@ -19,6 +19,7 @@ export function createVoice(onSpeaking: (speaking: boolean) => void, onProblem?:
   setVoice(uri: string): void;
   voices(language?: string): { uri: string; lang: string; local: boolean; label: string }[];
   watchVoices(callback: () => void): void;
+  read(text: string, pitch: number, finished: (said: boolean) => void): boolean;
   speak(text: string): void;
   cancel(): void;
 };

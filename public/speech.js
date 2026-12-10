@@ -136,11 +136,15 @@ export function createVoice(onSpeaking, onProblem = () => {}, onVoiceBad = () =>
   }, 500);
   watchdog.unref?.(); // a Node test must not be kept alive by it; browsers return a number
 
-  /** Speaks `spoken` with the chosen voice; `useDefault` leaves the voice to the browser (by language). */
-  function speakText(spoken, useDefault = false) {
+  /**
+   * Speaks `spoken` with the chosen voice; `useDefault` leaves the voice to the browser (by language).
+   * `finished` is told whether it was said, unless it was cancelled.
+   */
+  function speakText(spoken, useDefault = false, { pitch = 1, local = false, finished = undefined } = {}) {
     try {
       const utterance = new SpeechSynthesisUtterance(spoken);
       utterance.rate = rate;
+      utterance.pitch = pitch;
       const chosen = voiceURI && synth.getVoices().find((v) => v.voiceURI === voiceURI);
       const useChosen = chosen && !useDefault && !bad.has(chosen.voiceURI);
       if (chosen && useChosen) {
@@ -150,6 +154,15 @@ export function createVoice(onSpeaking, onProblem = () => {}, onVoiceBad = () =>
         utterance.lang = chosen.lang; // no voice: the browser picks one for the language
       } else if (voiceURI) {
         problem(`missing:${voiceURI}`, `The voice "${voiceURI}" is not available in this browser, so she uses the default voice.`);
+      }
+      // With no voice chosen, a long text prefers a voice on this device over the browser's own pick.
+      if (!voiceURI && local) {
+        const here = synth.getVoices().filter((v) => v.localService !== false && /^en\b/i.test(v.lang));
+        const own = here.find((v) => v.default) ?? here[0];
+        if (own) {
+          utterance.voice = own;
+          utterance.lang = own.lang;
+        }
       }
       let startedAt = 0;
       let lastBoundary = 0;
@@ -176,15 +189,17 @@ export function createVoice(onSpeaking, onProblem = () => {}, onVoiceBad = () =>
           );
           onVoiceBad();
           done();
-          speakText(spoken, true);
+          speakText(spoken, true, { pitch, local, finished });
           return;
         }
         done();
+        if (mine === generation) finished?.(true);
       };
       utterance.onerror = (e) => {
         // "canceled" and "interrupted" are just her being stopped; anything else is worth knowing.
         if (e?.error && !["canceled", "interrupted"].includes(e.error)) {
           problem(`error:${e.error}`, `The speech engine could not speak (${e.error}). Try another voice in the Voice menu.`);
+          if (mine === generation) finished?.(false);
         }
         done();
       };
@@ -273,6 +288,16 @@ export function createVoice(onSpeaking, onProblem = () => {}, onVoiceBad = () =>
       const timer = setInterval(check, 250);
       timer.unref?.();
       check();
+    },
+    /**
+     * Reads one piece of a longer text whether or not replies are spoken, and calls `finished` after it (not when
+     * cancelled): with false when the engine could not. Returns false when there is nothing to say.
+     */
+    read(text, pitch, finished) {
+      const spoken = speechText(text);
+      if (!supported || !spoken) return false;
+      speakText(spoken, false, { pitch, local: true, finished });
+      return true;
     },
     speak(text) {
       const spoken = speechText(text);

@@ -497,6 +497,7 @@ export function createDemoStory({
       subtitle: activeManifest.subtitle,
       protagonistName: state.protagonistName,
       castNames: (activeManifest.characters ?? []).map((c) => c.name),
+      speechPitch: Object.fromEntries((activeManifest.characters ?? []).map((c) => [c.name, Number(c.speechPitch) || 1])),
       settingLine: [activeManifest.setting?.town, activeManifest.setting?.university].filter(Boolean).join(" & "),
       protagonistImageUrl:
         storyAssets?.protagonists?.[activeManifest.id] ||

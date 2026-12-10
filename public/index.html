@@ -157,6 +157,7 @@
           <button id="story-open-picker" type="button" class="ghost">Stories</button>
           <button id="story-toggle-slots" type="button" class="ghost">Save / Load</button>
           <button id="story-toggle-status" type="button" class="ghost" title="Inspect affection, flags, and beat">Status</button>
+          <button id="story-toggle-options" type="button" class="ghost" title="Reading speed">Options</button>
         </div>
       </header>
 
@@ -175,7 +176,10 @@
         <div id="story-bg" class="story-bg"></div>
         <div id="story-cg" class="story-cg" hidden><img id="story-cg-img" alt=""></div>
         <div id="story-sprites" class="story-sprites"></div>
-        <button id="story-toggle-text" type="button" class="story-view-btn" aria-pressed="false" title="Hide the text to see the picture">Hide text</button>
+        <div class="story-view-btns">
+          <button id="story-toggle-text" type="button" class="story-view-btn" aria-pressed="false" title="Hide the text to see the picture">Hide text</button>
+          <button id="story-toggle-voice" type="button" class="story-view-btn" aria-pressed="false" title="Read the story with your device's voice" hidden>Read aloud</button>
+        </div>
 
         <div id="story-loading" class="story-loading" role="status" aria-live="polite" aria-busy="true" hidden>
           <div class="story-loading-card">
@@ -216,7 +220,10 @@
             <div class="story-dialogue">
               <div id="story-text" class="story-feed" role="log" aria-live="polite"></div>
               <div class="story-composer">
-                <button id="story-next" type="button" class="story-next" hidden>Next ▾</button>
+                <div class="story-pager">
+                  <button id="story-auto" type="button" class="story-auto" aria-pressed="false" title="Scroll by itself at your reading speed">Auto</button>
+                  <button id="story-next" type="button" class="story-next" hidden>Next ▾</button>
+                </div>
                 <div id="story-choices" class="story-choices" hidden></div>
                 <form id="story-form" class="story-form">
                   <input id="story-input" type="text" placeholder="Type what you say or do…" autocomplete="off">
@@ -251,6 +258,25 @@
           <button id="story-status-close" type="button" class="ghost">Close</button>
         </div>
         <pre id="story-status-body" class="story-drawer-body story-status-pre"></pre>
+      </aside>
+
+      <aside id="story-options-drawer" class="story-drawer" hidden>
+        <div class="story-drawer-head">
+          <h3>Options</h3>
+          <button id="story-options-close" type="button" class="ghost">Close</button>
+        </div>
+        <div class="story-drawer-body">
+          <label class="story-option" for="story-speed">Auto reading speed: <output id="story-speed-value"></output></label>
+          <input id="story-speed" type="range" min="80" max="400" step="10">
+          <p class="story-option-hint">How fast <strong>Auto</strong> scrolls the text.</p>
+          <div id="story-voice-options" class="story-voice-options" hidden>
+            <label class="story-option" for="story-voice">Voice</label>
+            <select id="story-voice"></select>
+            <label class="story-option" for="story-voice-rate">Voice speed</label>
+            <select id="story-voice-rate"></select>
+            <p class="story-option-hint">An "online" voice sends the text to its maker; the others stay on this device. The chat uses the same two settings.</p>
+          </div>
+        </div>
       </aside>
 
       <div id="story-credits" class="story-credits" hidden role="dialog" aria-label="Ending credits">

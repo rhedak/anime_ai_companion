@@ -4,6 +4,7 @@
  */
 
 import { closeOpenMarks } from "./narration.js";
+import { RATES } from "./speech.js";
 
 /** @param {string} id */
 const el = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
@@ -48,6 +49,7 @@ function renderVnText(container, raw) {
  * @param {{
  *   send: (msg: Record<string, unknown>) => void;
  *   onExit: (target: "chat" | "work") => void;
+ *   voice?: () => ReturnType<typeof import("./speech.js").createVoice>;
  * }} hooks
  */
 export function createStoryUI(hooks) {
@@ -96,6 +98,8 @@ export function createStoryUI(hooks) {
   const slotsDrawer = el("story-slots-drawer");
   const slotsList = el("story-slots-list");
   const statusDrawer = el("story-status-drawer");
+  const optionsDrawer = el("story-options-drawer");
+  const autoBtn = el("story-auto");
   const statusBody = el("story-status-body");
   const endingBanner = el("story-ending-banner");
   const endingTitle = el("story-ending-title");
@@ -187,7 +191,7 @@ export function createStoryUI(hooks) {
         const tickTalk = () => {
           const t = window.setTimeout(() => {
             if (!active || inPicker) return;
-            if (isTyping || (state?.busy && streamingText)) {
+            if (isTyping || speaking || (state?.busy && streamingText)) {
               const pool = [sp.baseUrl, ...sp.talkUrls];
               talkIdx = (talkIdx + 1) % pool.length;
               sp.img.src = pool[talkIdx];
@@ -245,6 +249,7 @@ export function createStoryUI(hooks) {
   function closeDrawers() {
     slotsDrawer.hidden = true;
     statusDrawer.hidden = true;
+    optionsDrawer.hidden = true;
     creditsEl.hidden = true;
   }
 
@@ -260,7 +265,8 @@ export function createStoryUI(hooks) {
   /**
    * A passage longer than the text area is read a screen at a time: it starts at its first line and waits for Next (or a tap).
    * `start` is the turn it begins at, `pageTop` where the shown page begins in the text, `done` once its end has been shown.
-   * @type {{ storyId: string; key: string; count: number; start: number; live: boolean; done: boolean; pageTop: number | null; nextTop: number | null } | null}
+   * With Auto on, `wait` is the seconds left before the text moves (null: not set yet) and `ending` says the end has had its time.
+   * @type {{ storyId: string; key: string; count: number; start: number; live: boolean; done: boolean; pageTop: number | null; nextTop: number | null; wait: number | null; ending: boolean } | null}
    */
   let reader = null;
   /** @type {HTMLElement | null} */
@@ -270,6 +276,216 @@ export function createStoryUI(hooks) {
   let readerWidth = 0;
   /** When Next last turned a page: the choices appear where it was, so a second tap right after must not pick one. */
   let pagedAt = 0;
+
+  /** Auto scrolls the unread text at a reading speed, in words a minute. Both are remembered. */
+  let autoOn = false;
+  let readingSpeed = 180;
+  try {
+    autoOn = localStorage.getItem("storyAuto") === "1";
+    const saved = Number(localStorage.getItem("storyReadingSpeed"));
+    if (saved >= 80 && saved <= 400) readingSpeed = saved;
+  } catch {}
+  let autoFrame = 0;
+  let autoLast = 0;
+  let autoPos = 0;
+  /** A finger on the text holds it still. */
+  let holding = false;
+  /** How far down the text one word reaches, taken while the whole text is in place. */
+  let wordHeight = 6;
+
+  const pixelsPerSecond = () => (wordHeight * readingSpeed) / 60;
+
+  function autoStep(now) {
+    autoFrame = 0;
+    if (!autoOn || !active || inPicker || !reader || reader.done) return;
+    // Capped, so a tab that comes back after a while does not leap ahead; a slow frame rate still keeps pace.
+    const seconds = Math.min(1, Math.max(0, now - autoLast) / 1000);
+    autoLast = now;
+    const paused = voiceOn || holding || textHidden || !textEl.clientHeight || [slotsDrawer, statusDrawer, optionsDrawer].some((drawer) => !drawer.hidden);
+    if (!paused) {
+      // A page that appears whole gets a short look first. Text being typed moves as soon as it runs past the bottom.
+      if (reader.wait === null) reader.wait = isTyping ? Infinity : 2;
+      if (reader.wait === Infinity) {
+        const typed = toType?.body.lastElementChild;
+        if (!isTyping || (typed && typed.getBoundingClientRect().bottom > textEl.getBoundingClientRect().bottom)) reader.wait = 0;
+      }
+      if (Math.abs(textEl.scrollTop - autoPos) > 2) autoPos = textEl.scrollTop;
+      if (reader.wait > 0) reader.wait -= seconds;
+      else if (textEl.scrollTop + textEl.clientHeight < textEl.scrollHeight - 1) {
+        autoPos += pixelsPerSecond() * seconds;
+        textEl.scrollTop = autoPos;
+        reader.pageTop = textEl.scrollTop + (parseFloat(getComputedStyle(textEl).paddingTop) || 0);
+        reader.ending = false;
+      } else if (!reader.live) {
+        // The bottom of the text has had no time yet: give it some before the choices push in.
+        if (!reader.ending) {
+          reader.ending = true;
+          reader.wait = Math.max(2, (0.5 * textEl.clientHeight) / pixelsPerSecond());
+        } else {
+          reader.done = true;
+          layoutReader();
+          return;
+        }
+      }
+    }
+    autoFrame = requestAnimationFrame(autoStep);
+  }
+
+  function autoRun() {
+    if (!autoOn || autoFrame || !reader || reader.done || nextBtn.hidden) return;
+    autoPos = textEl.scrollTop;
+    autoLast = performance.now();
+    autoFrame = requestAnimationFrame(autoStep);
+  }
+
+  function showAuto() {
+    autoBtn.setAttribute("aria-pressed", String(autoOn));
+  }
+
+  function toggleAuto() {
+    autoOn = !autoOn;
+    try {
+      localStorage.setItem("storyAuto", autoOn ? "1" : "0");
+    } catch {}
+    showAuto();
+    // Switched on by hand, it starts moving shortly. Switched off, the page is cut at whole lines again.
+    if (reader) reader.wait = autoOn ? 1.5 : null;
+    layoutReader();
+  }
+
+  /**
+   * Read aloud: the newest scene, a sentence at a time, with the page following the voice. Off at every load,
+   * because a browser only lets a page start speaking after a tap.
+   */
+  let voiceOn = false;
+  let speaking = false;
+  /** The passage being read and the sentence in it; `turnNo` drops what an earlier sentence reports late. */
+  let spokenKey = "";
+  let spokenAt = 0;
+  let turnNo = 0;
+  /** @type {ReturnType<typeof setTimeout> | undefined} */
+  let guard;
+  const voiceBtn = el("story-toggle-voice");
+
+  const lastSceneBody = () => [...textEl.querySelectorAll(".story-entry.story:not(.streaming) .story-entry-body")].at(-1);
+
+  /** The newest scene cut into sentences, each with its place on the page and who says it. */
+  function sentences() {
+    const body = lastSceneBody();
+    const pitches = state?.speechPitch || {};
+    const pitchOf = (label) => {
+      const name = Object.keys(pitches).find((full) => full === label || full.split(" ").includes(label));
+      return Math.min(1.5, Math.max(0.5, Number(name ? pitches[name] : 1) || 1));
+    };
+    /** @type {{ node: Node; from: number; to: number; text: string; pitch: number }[]} */
+    const list = [];
+    for (const line of body?.children || []) {
+      let who = "";
+      for (const part of line.childNodes) {
+        if (part.nodeName === "STRONG") {
+          who = (part.textContent || "").replace(/:\s*$/, "").trim();
+          continue;
+        }
+        // Italics are the narrator, even in the middle of somebody's line.
+        const node = part.nodeName === "EM" ? part.firstChild : part;
+        const pitch = part.nodeName === "EM" || !who ? 1 : pitchOf(who);
+        for (const match of (node?.textContent || "").matchAll(/[^.!?…]+[.!?…]*["'”’)\]]*/g)) {
+          const text = match[0].trim();
+          if (!/[\p{L}\p{N}]/u.test(text)) continue;
+          const from = match.index + match[0].indexOf(text);
+          list.push({ node: /** @type {Node} */ (node), from, to: from + text.length, text, pitch });
+        }
+      }
+    }
+    return list;
+  }
+
+  /** @param {{ node: Node; from: number; to: number }} sentence @returns its top and bottom down the feed */
+  function placeOf(sentence) {
+    const range = document.createRange();
+    range.setStart(sentence.node, sentence.from);
+    range.setEnd(sentence.node, sentence.to);
+    const box = range.getBoundingClientRect();
+    const base = textEl.getBoundingClientRect().top - textEl.scrollTop;
+    return { top: box.top - base, bottom: box.bottom - base };
+  }
+
+  /** Turns the page when the voice has gone past the bottom of it. */
+  function followVoice(sentence) {
+    if (textHidden || !textEl.clientHeight || !reader || reader.done) return;
+    const place = placeOf(sentence);
+    const limit = reader.nextTop ?? textEl.scrollTop + textEl.clientHeight;
+    if (place.bottom <= limit + 1 && place.bottom <= textEl.scrollTop + textEl.clientHeight + 1) return;
+    reader.pageTop = place.top;
+    layoutReader();
+  }
+
+  function hush() {
+    turnNo++;
+    clearTimeout(guard);
+    if (speaking) hooks.voice?.().cancel();
+    speaking = false;
+  }
+
+  function speakFrom(index) {
+    clearTimeout(guard);
+    if (!voiceOn || !active || inPicker) return;
+    const sentence = sentences()[index];
+    if (!sentence) {
+      speaking = false;
+      if (reader && !reader.done) {
+        reader.done = true;
+        layoutReader();
+      }
+      return;
+    }
+    spokenAt = index;
+    followVoice(sentence);
+    const turn = ++turnNo;
+    const next = (said) => {
+      if (turn !== turnNo) return;
+      if (said === false) {
+        setVoice(false);
+        showError("This browser could not read the text aloud. Another voice may work: see Options.");
+        return;
+      }
+      speakFrom(index + 1);
+    };
+    speaking = true;
+    // Some browsers lose the "end" of a sentence: move on anyway after more than it can have taken.
+    guard = setTimeout(next, 5000 + sentence.text.length * 200);
+    if (!hooks.voice?.().read(sentence.text, sentence.pitch, next)) next(true);
+  }
+
+  /** The first sentence on the page being shown, or the first of all once the passage's end is up. */
+  function firstOnPage() {
+    if (!reader || reader.done || reader.pageTop === null) return 0;
+    const index = sentences().findIndex((sentence) => placeOf(sentence).top >= reader.pageTop - 2);
+    return Math.max(0, index);
+  }
+
+  /** Reads a scene when it is new; a redraw of the same one leaves the voice where it is. */
+  function readScene() {
+    if (!voiceOn || !reader || reader.live || reader.key === spokenKey) return;
+    spokenKey = reader.key;
+    hush();
+    speakFrom(0);
+  }
+
+  function setVoice(on) {
+    voiceOn = on;
+    voiceBtn.setAttribute("aria-pressed", String(on));
+    voiceBtn.textContent = on ? "Stop reading" : "Read aloud";
+    hush();
+    if (!on) {
+      spokenKey = "";
+      layoutReader();
+      return;
+    }
+    finishTyping();
+    spokenKey = reader?.key || "";
+    speakFrom(firstOnPage());
+  }
 
   /** The top and bottom of every line of text, measured down the whole feed. */
   function textLines() {
@@ -309,17 +525,22 @@ export function createStoryUI(hooks) {
     }
     composer?.classList.add("reading");
     nextBtn.hidden = false; // before measuring: the button takes room from the text
+    if (!isTyping) {
+      const words = textEl.textContent?.trim().split(/\s+/).length || 1;
+      wordHeight = textEl.scrollHeight / words;
+    }
     textEl.scrollTop = from;
     const limit = textEl.scrollTop + textEl.clientHeight;
     const cut = textLines().find((line) => line.bottom > limit - 1);
     if (cut && cut.top - pad > textEl.scrollTop + 1) {
       // The line the screen would cut in half is left for the next page.
       reader.nextTop = cut.top;
-      textEl.style.clipPath = `inset(0 0 ${Math.max(0, limit - cut.top)}px 0)`;
+      if (!autoOn) textEl.style.clipPath = `inset(0 0 ${Math.max(0, limit - cut.top)}px 0)`;
     } else {
       reader.nextTop = cut ? textEl.scrollTop + textEl.clientHeight : null;
     }
     if (reader.live && reader.nextTop === null) nextBtn.hidden = true;
+    autoRun();
   }
 
   function finishTyping() {
@@ -332,6 +553,11 @@ export function createStoryUI(hooks) {
     finishTyping();
     pagedAt = Date.now();
     if (!reader) return;
+    // The page may have scrolled since it was laid out, so the next one is worked out from where it is now.
+    if (autoOn) layoutReader();
+    if (reader.done) return;
+    reader.wait = null;
+    reader.ending = false;
     if (reader.nextTop === null) reader.done = !reader.live;
     else reader.pageTop = reader.nextTop;
     layoutReader();
@@ -343,7 +569,12 @@ export function createStoryUI(hooks) {
       const typedTo = textLines().at(-1)?.bottom ?? 0;
       if (nextBtn.hidden || reader?.nextTop == null || typedTo <= reader.nextTop) return finishTyping();
     }
-    if (!nextBtn.hidden) nextPage();
+    if (nextBtn.hidden) return;
+    nextPage();
+    if (voiceOn && reader && !reader.done) {
+      hush();
+      speakFrom(firstOnPage());
+    }
   }
 
   /** The newest scene text types itself out, in the room it will take, so the page does not move under the reader. */
@@ -374,7 +605,7 @@ export function createStoryUI(hooks) {
       // It begins with what the player chose or said, when that is what led to it.
       let start = live ? count : count - 1;
       if (turns[start - 1]?.role === "player") start -= 1;
-      reader = { storyId, key, count, start, live, done: false, pageTop: null, nextTop: null };
+      reader = { storyId, key, count, start, live, done: false, pageTop: null, nextTop: null, wait: null, ending: false };
     } else if (reader?.live && !state?.busy && reader.storyId === storyId && count === reader.count + 1) {
       // The text that was streaming in is now a turn: the reader stays on the page they are on.
       reader.live = false;
@@ -863,7 +1094,9 @@ export function createStoryUI(hooks) {
 
     // Last, when the choices and banners have their room: which page of the text is shown.
     layoutReader();
-    typeOut();
+    // Read aloud sets its own pace, so the text is there whole.
+    if (voiceOn) readScene();
+    else typeOut();
 
     // Save/Load slots drawer
     slotsList.replaceChildren();
@@ -931,6 +1164,7 @@ export function createStoryUI(hooks) {
   el("story-exit-work").addEventListener("click", () => hooks.onExit("work"));
   el("story-open-picker").addEventListener("click", () => {
     closeDrawers();
+    setVoice(false);
     inPicker = true;
     picker.hidden = false;
     stage.hidden = true;
@@ -961,6 +1195,52 @@ export function createStoryUI(hooks) {
     layoutReader();
   });
   nextBtn.addEventListener("click", advance);
+  showAuto();
+  autoBtn.addEventListener("click", toggleAuto);
+  textEl.addEventListener("touchstart", () => (holding = true), { passive: true });
+  for (const type of ["touchend", "touchcancel"]) {
+    textEl.addEventListener(type, () => {
+      holding = false;
+      // Left where the reader put it for a moment.
+      if (reader && reader.wait !== null) reader.wait = Math.max(reader.wait, 2);
+    }, { passive: true });
+  }
+  textEl.addEventListener("wheel", () => {
+    if (reader) reader.wait = Math.max(reader.wait ?? 0, 2);
+  }, { passive: true });
+  const speed = /** @type {HTMLInputElement} */ (el("story-speed"));
+  const speedValue = el("story-speed-value");
+  speed.value = String(readingSpeed);
+  speedValue.textContent = `${readingSpeed} words a minute`;
+  speed.addEventListener("input", () => {
+    readingSpeed = Number(speed.value);
+    speedValue.textContent = `${readingSpeed} words a minute`;
+    try {
+      localStorage.setItem("storyReadingSpeed", speed.value);
+    } catch {}
+  });
+  const voiceSelect = /** @type {HTMLSelectElement} */ (el("story-voice"));
+  const rateSelect = /** @type {HTMLSelectElement} */ (el("story-voice-rate"));
+  /** The voice and its speed are the chat's own settings, listed here too. */
+  function fillVoiceOptions() {
+    const voice = hooks.voice?.();
+    el("story-voice-options").hidden = !voice?.supported;
+    if (!voice?.supported) return;
+    voiceSelect.replaceChildren(new Option("This device's usual voice", ""));
+    for (const item of voice.voices(navigator.language)) voiceSelect.add(new Option(item.label, item.uri));
+    voiceSelect.value = voice.voiceURI;
+    rateSelect.replaceChildren(...RATES.map((rate) => new Option(`${rate}×`, String(rate))));
+    rateSelect.value = String(voice.rate);
+  }
+  voiceSelect.addEventListener("change", () => hooks.voice?.().setVoice(voiceSelect.value));
+  rateSelect.addEventListener("change", () => hooks.voice?.().setRate(Number(rateSelect.value)));
+  el("story-toggle-options").addEventListener("click", () => {
+    const next = optionsDrawer.hidden;
+    closeDrawers();
+    fillVoiceOptions();
+    optionsDrawer.hidden = !next;
+  });
+  el("story-options-close").addEventListener("click", () => (optionsDrawer.hidden = true));
   // A tap on the text does what a visual novel does: finishes the line being typed, then turns the page.
   textEl.addEventListener("click", (event) => {
     if (/** @type {HTMLElement} */ (event.target).closest("a, button") || window.getSelection()?.toString()) return;
@@ -988,10 +1268,13 @@ export function createStoryUI(hooks) {
     if (reader && !reader.done && textEl.clientWidth !== readerWidth) reader.pageTop = null;
     layoutReader();
   });
+  voiceBtn.addEventListener("click", () => setVoice(!voiceOn));
+  // The voice is made after this screen is: asked for once the page has finished setting up.
+  setTimeout(() => (voiceBtn.hidden = !hooks.voice?.().supported));
   el("story-toggle-text").addEventListener("click", () => setTextHidden(!textHidden));
   // With the text away, a tap anywhere on the picture brings it back.
   stage.addEventListener("click", (event) => {
-    if (textHidden && event.target !== el("story-toggle-text")) setTextHidden(false);
+    if (textHidden && !(/** @type {HTMLElement} */ (event.target).closest(".story-view-btns"))) setTextHidden(false);
   });
   el("story-slots-close").addEventListener("click", () => (slotsDrawer.hidden = true));
   el("story-status-close").addEventListener("click", () => (statusDrawer.hidden = true));
@@ -999,6 +1282,7 @@ export function createStoryUI(hooks) {
     closeDrawers();
     stopAnimations();
     stopTypewriter();
+    setVoice(false);
     inPicker = true;
     picker.hidden = false;
     stage.hidden = true;
@@ -1010,6 +1294,7 @@ export function createStoryUI(hooks) {
     closeDrawers();
     stopAnimations();
     stopTypewriter();
+    setVoice(false);
     inPicker = true;
     picker.hidden = false;
     stage.hidden = true;
@@ -1061,6 +1346,7 @@ export function createStoryUI(hooks) {
       active = false;
       stopAnimations();
       stopTypewriter();
+      setVoice(false);
       shell.hidden = true;
       closeDrawers();
     },

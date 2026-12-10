@@ -12,7 +12,8 @@ does. How good the writing is depends on the model.
 - The game saves itself after every scene, and **Save / Load** has three slots of your own. Saves are in `data/story-saves/`.
 - **Stop** drops the scene being written.
 - **Status** shows where you are in the story, and `/story status` says the same in chat.
-- A scene longer than the screen is read a page at a time: **Next**, or a tap on the text, turns the page, and the choices come at the end.
+- A scene longer than the screen is read a page at a time: **Next**, or a tap on the text, turns the page, and the choices come at the end. **Auto**, beside it, scrolls the text by itself; set its speed under **Options**.
+- **Read aloud** reads the newest scene with your device's voice and turns the pages as it goes. The voice and its speed are under **Options**; a voice marked online sends the text to its maker.
 - **Hide text** puts the writing away so you can look at the picture; tap the picture to bring it back. The bar with your portrait folds away with its arrow. On a phone the picture fills the screen and the writing lies over it, the characters are shown closer while the text is up, and **Stories**, **Save / Load** and **Status** are behind the ☰ button.
 - If you keep leaving the story behind, she offers to switch to Work mode and write a new one with you.
 
@@ -86,6 +87,7 @@ The full app gives the brain the `summary` and ignores `script`; the choices and
 | `rules` | A list of sentences added to the brain's instructions (tone, ages, what to keep to) |
 | `affectionLabel` | What the per-character number is called on the page (Trust, Friendship) |
 | `workModeHandoff` | `false`: she never suggests writing a new story in Work mode |
+| `speechPitch` on a character | How high **Read aloud** speaks them, `0.5` to `1.5` (`1` is the voice's own) |
 
 ### Pictures
 
