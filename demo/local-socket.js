@@ -62,6 +62,7 @@ export function createLocalSocket({
     storiesPromise: Promise.resolve(stories),
     packsPromise: Promise.resolve(packs),
     storyAssetsPromise: Promise.resolve(storyAssets),
+    fetchJson,
     out: (msg) => out(msg),
   });
   /** The visitor chose "Allow for this session" on the pretend Edit card: it is not asked again until a new conversation. */

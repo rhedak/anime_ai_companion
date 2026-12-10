@@ -170,9 +170,88 @@ function failureKind(err: unknown): "timeout" | "network" {
   return err instanceof Error && err.name === "TimeoutError" ? "timeout" : "network";
 }
 
-function unreachable(what: string, err: unknown): string {
-  if (failureKind(err) === "timeout") return `${what} took too long. Packs already on this computer still work.`;
-  return `${what} could not be reached. Packs already on this computer still work.`;
+export function unreachable(what: string, err: unknown, things = "Packs"): string {
+  if (failureKind(err) === "timeout") return `${what} took too long. ${things} already on this computer still work.`;
+  return `${what} could not be reached. ${things} already on this computer still work.`;
+}
+
+/**
+ * Downloads an archive into memory, by way of a temporary file in `tmpDir`, and refuses it unless it is exactly `expected` bytes from an address
+ * the installer may fetch. The sha256 is the caller's check. Shared by the pack and the story installers.
+ */
+export async function downloadChecked(opts: {
+  fetch: PackFetch;
+  url: string;
+  expected: number;
+  tmpDir: string;
+  id: string;
+  allowLoopbackHttp: boolean;
+  /** "pack" or "story", for the messages. */
+  what: string;
+  onProgress?: (event: PackProgress) => void;
+}): Promise<Buffer | string> {
+  const { url, expected, id, allowLoopbackHttp, what, onProgress } = opts;
+  const fetchImpl = opts.fetch;
+  const destDir = opts.tmpDir;
+  let response: PackFetchResponse;
+  try {
+    response = await fetchImpl(url, { signal: AbortSignal.timeout(ARCHIVE_TIMEOUT_MS) });
+  } catch (err) {
+    return unreachable(`The ${what}`, err, what === "pack" ? "Packs" : "Stories");
+  }
+  const finalUrl = response.url || url;
+  if (!isRemoteUrl(finalUrl, { allowLoopbackHttp })) return "The download moved to an address that is not https.";
+  if (!response.ok) return `The ${what} answered ${response.status}.`;
+  const declared = response.headers.get("content-length");
+  if (declared !== null && declared !== "" && Number(declared) !== expected) {
+    await response.body?.cancel().catch(() => {});
+    return `The download is ${declared} bytes, and the ${what} list says ${expected}.`;
+  }
+  const tarPath = join(destDir, `.incoming-${id}-${randomBytes(4).toString("hex")}.tar`);
+  await mkdir(destDir, { recursive: true });
+  const handle = await open(tarPath, "w");
+  let received = 0;
+  let lastReport = 0;
+  let closed = false;
+  const take = async (chunk: Buffer): Promise<boolean> => {
+    received += chunk.length;
+    if (received > expected) return false;
+    await handle.write(chunk);
+    const now = Date.now();
+    if (received === expected || now - lastReport >= 100) {
+      lastReport = now;
+      onProgress?.({ phase: "download", id, received, total: expected });
+    }
+    return true;
+  };
+  try {
+    const reader = response.body?.getReader?.();
+    if (!reader) {
+      const whole = Buffer.from(await response.arrayBuffer());
+      if (!(await take(whole))) return `The download is larger than the ${expected} bytes in the ${what} list.`;
+    } else {
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!(await take(Buffer.from(value)))) {
+            await reader.cancel().catch(() => {});
+            return `The download is larger than the ${expected} bytes in the ${what} list.`;
+          }
+        }
+      } finally {
+        reader.releaseLock?.();
+      }
+    }
+    await handle.close();
+    closed = true;
+    if (received !== expected) return `The download is ${received} bytes, and the ${what} list says ${expected}.`;
+    // Read it back before the file is removed. A failed check below never restores it.
+    return await readFile(tarPath);
+  } finally {
+    if (!closed) await handle.close().catch(() => {});
+    await rm(tarPath, { force: true }).catch(() => {});
+  }
 }
 
 export function createPackInstaller(options: PackInstallerOptions): PackInstaller {
@@ -261,67 +340,8 @@ export function createPackInstaller(options: PackInstallerOptions): PackInstalle
     }
   }
 
-  async function download(url: string, expected: number, id: string, onProgress?: (event: PackProgress) => void): Promise<Buffer | string> {
-    let response: PackFetchResponse;
-    try {
-      response = await fetchImpl(url, { signal: AbortSignal.timeout(ARCHIVE_TIMEOUT_MS) });
-    } catch (err) {
-      return unreachable("The pack", err);
-    }
-    const finalUrl = response.url || url;
-    if (!isRemoteUrl(finalUrl, { allowLoopbackHttp })) return "The download moved to an address that is not https.";
-    if (!response.ok) return `The pack answered ${response.status}.`;
-    const declared = response.headers.get("content-length");
-    if (declared !== null && declared !== "" && Number(declared) !== expected) {
-      await response.body?.cancel().catch(() => {});
-      return `The download is ${declared} bytes, and the pack list says ${expected}.`;
-    }
-    const tarPath = join(destDir, `.incoming-${id}-${randomBytes(4).toString("hex")}.tar`);
-    await mkdir(destDir, { recursive: true });
-    const handle = await open(tarPath, "w");
-    let received = 0;
-    let lastReport = 0;
-    let closed = false;
-    const take = async (chunk: Buffer): Promise<boolean> => {
-      received += chunk.length;
-      if (received > expected) return false;
-      await handle.write(chunk);
-      const now = Date.now();
-      if (received === expected || now - lastReport >= 100) {
-        lastReport = now;
-        onProgress?.({ phase: "download", id, received, total: expected });
-      }
-      return true;
-    };
-    try {
-      const reader = response.body?.getReader?.();
-      if (!reader) {
-        const whole = Buffer.from(await response.arrayBuffer());
-        if (!(await take(whole))) return `The download is larger than the ${expected} bytes in the pack list.`;
-      } else {
-        try {
-          for (;;) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (!(await take(Buffer.from(value)))) {
-              await reader.cancel().catch(() => {});
-              return `The download is larger than the ${expected} bytes in the pack list.`;
-            }
-          }
-        } finally {
-          reader.releaseLock?.();
-        }
-      }
-      await handle.close();
-      closed = true;
-      if (received !== expected) return `The download is ${received} bytes, and the pack list says ${expected}.`;
-      // Read it back before the file is removed. A failed check below never restores it.
-      return await readFile(tarPath);
-    } finally {
-      if (!closed) await handle.close().catch(() => {});
-      await rm(tarPath, { force: true }).catch(() => {});
-    }
-  }
+  const download = (url: string, expected: number, id: string, onProgress?: (event: PackProgress) => void) =>
+    downloadChecked({ fetch: fetchImpl, url, expected, tmpDir: destDir, id, allowLoopbackHttp, what: "pack", onProgress });
 
   async function installOne(id: string, onProgress?: (event: PackProgress) => void): Promise<InstallResult> {
     if (!isPackName(id)) return { ok: false, reason: `"${id}" is not a usable pack name.` };

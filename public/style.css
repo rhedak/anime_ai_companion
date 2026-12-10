@@ -519,6 +519,12 @@ body.in-story main > .panel { display: none; }
 .story-name-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .story-name-row input { width: 180px; padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--story-line); background: var(--fill-1); color: var(--text); }
 .story-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.story-remote { margin-top: 28px; display: flex; flex-direction: column; gap: 12px; }
+.story-remote > button { align-self: flex-start; }
+.story-remote > h3 { margin: 0; font-size: 1rem; color: var(--muted); font-weight: 600; }
+.story-remote-note { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.story-remote-status { color: var(--muted); font-size: 0.85rem; align-self: center; }
+.story-remote-ask { margin: 0; font-size: 0.9rem; }
 
 .story-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .story-bg { position: absolute; inset: 0; background-size: cover; background-position: center; transition: opacity 0.45s ease; opacity: 0; pointer-events: none; }

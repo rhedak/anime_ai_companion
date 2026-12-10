@@ -16,6 +16,20 @@ does. How good the writing is depends on the model.
 
 The [browser demo](demo/) has the same story with choices to pick instead of typing.
 
+## Stories to download
+
+Some stories cannot come with the app, such as fan stories about other people's characters, so they are on the packs site instead. At the
+bottom of the Story picker, **Show stories to download…** fetches the list from there (that site sees your IP address); nothing is fetched
+before you press it. Each story says what it is and whose characters it uses. **Download** asks first, with the size and the server it comes
+from, and nothing is downloaded before your yes.
+
+A download is checked before it is used: its size and checksum must match the list, it may contain only a `story.json`, its `NOTICE.md` (its
+terms) and pictures, and the story must be readable. It is saved in `data/stories/<name>/` and then plays like any other. When the list has a
+newer version, the same place offers an update, which replaces the copy only after your yes. A folder of your own with the same name is never
+replaced. `COMPANION_STORY_INDEX` points at another list, or `off` turns it off.
+
+The browser demo has the same list. It keeps a downloaded story in your browser and shows its pictures from the packs site as you play.
+
 ## Your own story
 
 A story is a folder `data/stories/<name>/` with a `story.json` in it. The easiest start is a copy of

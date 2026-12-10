@@ -63,6 +63,9 @@ export function createStoryUI(hooks) {
   const shell = el("story-shell");
   const picker = el("story-picker");
   const pickerList = el("story-picker-list");
+  const remoteEl = el("story-remote");
+  /** Stories to download: nothing is fetched until the player opens the list, and nothing downloaded before their yes. */
+  const remote = { open: false, loading: false, error: "", stories: /** @type {any[]} */ ([]), asking: "", progress: /** @type {Record<string, { text: string, error?: boolean }>} */ ({}) };
   const stage = el("story-stage");
   const bgEl = el("story-bg");
   const cgWrap = el("story-cg");
@@ -417,6 +420,135 @@ export function createStoryUI(hooks) {
     }
   }
 
+  const megabytes = (bytes) => `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+
+  function renderRemote() {
+    remoteEl.replaceChildren();
+    const head = document.createElement("h3");
+    head.textContent = "Stories to download";
+    remoteEl.appendChild(head);
+    if (!remote.open) {
+      const p = document.createElement("p");
+      p.className = "story-remote-note";
+      p.textContent = "More stories, such as fan stories that cannot come with the app, are on the packs site. Opening the list fetches it from there, which sees your IP address.";
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "ghost";
+      btn.textContent = "Show stories to download…";
+      btn.addEventListener("click", () => {
+        remote.open = true;
+        remote.loading = true;
+        remote.error = "";
+        renderRemote();
+        hooks.send({ type: "story-remote" });
+      });
+      remoteEl.append(p, btn);
+      return;
+    }
+    if (remote.loading) {
+      const p = document.createElement("p");
+      p.className = "story-remote-note";
+      p.textContent = "Loading the list…";
+      remoteEl.appendChild(p);
+      return;
+    }
+    if (remote.error || !remote.stories.length) {
+      const p = document.createElement("p");
+      p.className = "story-remote-note";
+      p.textContent = remote.error || "There are no stories to download yet.";
+      remoteEl.appendChild(p);
+      return;
+    }
+    for (const item of remote.stories) {
+      const card = document.createElement("div");
+      card.className = "story-card story-remote-card";
+      card.dataset.story = item.id;
+      const top = document.createElement("div");
+      top.className = "story-card-head";
+      const h = document.createElement("h3");
+      h.textContent = item.title;
+      top.appendChild(h);
+      if (item.subtitle) {
+        const sub = document.createElement("span");
+        sub.className = "story-card-sub";
+        sub.textContent = item.subtitle;
+        top.appendChild(sub);
+      }
+      card.appendChild(top);
+      if (item.blurb) {
+        const blurb = document.createElement("p");
+        blurb.className = "story-card-blurb";
+        blurb.textContent = item.blurb;
+        card.appendChild(blurb);
+      }
+      for (const line of [item.notice, item.credit, item.aiMade ? "Its pictures were made with an image model." : ""]) {
+        if (!line) continue;
+        const small = document.createElement("p");
+        small.className = "story-remote-note";
+        small.textContent = line;
+        card.appendChild(small);
+      }
+      const row = document.createElement("div");
+      row.className = "story-card-actions";
+      const status = document.createElement("span");
+      status.className = "story-remote-status";
+      const progress = remote.progress[item.id];
+      if (progress?.error) {
+        const err = document.createElement("p");
+        err.className = "story-remote-ask";
+        err.textContent = progress.text;
+        card.appendChild(err);
+      }
+      if (progress && !progress.error) {
+        status.textContent = progress.text;
+        row.appendChild(status);
+      } else if (remote.asking === item.id) {
+        const ask = document.createElement("p");
+        ask.className = "story-remote-ask";
+        ask.textContent = `${item.update ? `Update ${item.title} from version ${item.installed} to ${item.version}` : `Download ${item.title}`}? It is ${megabytes(item.bytes)}, fetched from ${item.host}, which sees your IP address. ${item.saved || "It is checked before it is saved in data/stories on this computer."}`;
+        const yes = document.createElement("button");
+        yes.type = "button";
+        yes.className = "primary";
+        yes.textContent = `${item.update ? "Update" : "Download"} ${megabytes(item.bytes)}`;
+        yes.addEventListener("click", () => {
+          remote.asking = "";
+          remote.progress[item.id] = { text: "Downloading…" };
+          renderRemote();
+          hooks.send({ type: "story-install", storyId: item.id });
+        });
+        const no = document.createElement("button");
+        no.type = "button";
+        no.className = "ghost";
+        no.textContent = "Not now";
+        no.addEventListener("click", () => {
+          remote.asking = "";
+          renderRemote();
+        });
+        card.appendChild(ask);
+        row.append(yes, no);
+      } else if (item.blocked) {
+        status.textContent = `A story folder called ${item.id} is already in data/stories, so this one cannot be downloaded over it.`;
+        row.appendChild(status);
+      } else if (item.installed && !item.update) {
+        status.textContent = `Downloaded (version ${item.installed}): it is in the list above.`;
+        row.appendChild(status);
+      } else {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = item.update ? "primary" : "ghost";
+        btn.textContent = item.update ? `Update to version ${item.version} (${megabytes(item.bytes)})` : `Download (${megabytes(item.bytes)})`;
+        btn.addEventListener("click", () => {
+          delete remote.progress[item.id];
+          remote.asking = item.id;
+          renderRemote();
+        });
+        row.appendChild(btn);
+      }
+      card.appendChild(row);
+      remoteEl.appendChild(card);
+    }
+  }
+
   function renderStage() {
     if (!state) return;
     hudEl.textContent = `${whenOf(state)} · ${state.timeOfDay} · ${state.locationName}`;
@@ -706,6 +838,23 @@ export function createStoryUI(hooks) {
       if (msg.type === "story-catalog") {
         catalog = Array.isArray(msg.stories) ? msg.stories : [];
         renderPicker();
+        renderRemote();
+        return true;
+      }
+      if (msg.type === "story-remote") {
+        remote.loading = false;
+        remote.error = typeof msg.error === "string" ? msg.error : "";
+        remote.stories = Array.isArray(msg.stories) ? msg.stories : [];
+        for (const [id, p] of Object.entries(remote.progress)) if (!p.error) delete remote.progress[id];
+        renderRemote();
+        return true;
+      }
+      if (msg.type === "story-install-progress" && typeof msg.id === "string") {
+        if (msg.phase === "download" && typeof msg.total === "number" && msg.total > 0) remote.progress[msg.id] = { text: `Downloading… ${Math.floor(((msg.received || 0) / msg.total) * 100)}%` };
+        else if (msg.phase === "verify" || msg.phase === "restore") remote.progress[msg.id] = { text: "Checking…" };
+        else if (msg.phase === "done") remote.progress[msg.id] = { text: "Installed." };
+        else if (msg.phase === "error") remote.progress[msg.id] = { text: String(msg.message || "The download failed."), error: true };
+        renderRemote();
         return true;
       }
       if (msg.type === "story-state") {

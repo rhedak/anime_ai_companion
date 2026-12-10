@@ -1479,6 +1479,8 @@ function handle(msg) {
     case "story-state":
     case "story-delta":
     case "story-error":
+    case "story-remote":
+    case "story-install-progress":
       storyUI.handleMessage(msg);
       break;
     case "looks":

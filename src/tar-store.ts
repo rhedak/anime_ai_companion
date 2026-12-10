@@ -12,6 +12,10 @@ const MAX_ENTRIES = 200;
 const MAX_NAME = 100;
 
 export type TarRead = { ok: true; files: Map<string, Buffer> } | { ok: false; reason: string };
+/** A story archive holds more (smaller) files than a pack: it raises the entry limit. */
+export interface TarOptions {
+  maxEntries?: number;
+}
 export type TarWrite = { ok: true; archive: Buffer } | { ok: false; reason: string };
 
 /** A name that stays inside the archive: no absolute path, no `..`, no backslash, no empty segment. */
@@ -44,8 +48,9 @@ function isZeroBlock(header: Buffer): boolean {
 }
 
 /** Packs `files` into one ustar archive. The caller gives safe names; this checks them again. */
-export function writeTar(files: { name: string; data: Buffer }[]): TarWrite {
-  if (files.length > MAX_ENTRIES) return { ok: false, reason: `An archive cannot hold more than ${MAX_ENTRIES} files.` };
+export function writeTar(files: { name: string; data: Buffer }[], opts: TarOptions = {}): TarWrite {
+  const maxEntries = opts.maxEntries ?? MAX_ENTRIES;
+  if (files.length > maxEntries) return { ok: false, reason: `An archive cannot hold more than ${maxEntries} files.` };
   const parts: Buffer[] = [];
   let total = 0;
   for (const file of files) {
@@ -77,7 +82,8 @@ export function writeTar(files: { name: string; data: Buffer }[]): TarWrite {
 }
 
 /** Reads an uncompressed ustar archive. Refuses links, absolute paths and `..`. */
-export function readTar(archive: Buffer): TarRead {
+export function readTar(archive: Buffer, opts: TarOptions = {}): TarRead {
+  const maxEntries = opts.maxEntries ?? MAX_ENTRIES;
   if (archive.length > MAX_TAR_BYTES) return { ok: false, reason: "The archive is larger than 80 MB." };
   if (archive.length < BLOCK * 2 || archive.length % BLOCK !== 0) return { ok: false, reason: "This is not a tar archive." };
   const files = new Map<string, Buffer>();
@@ -101,7 +107,7 @@ export function readTar(archive: Buffer): TarRead {
     if (type !== "0" && type !== "\0") return { ok: false, reason: "The archive contains a link or another special entry, which is refused." };
     if (!isSafeTarName(name)) return { ok: false, reason: `The archive names "${name}", which is not a safe path.` };
     if (files.has(name)) return { ok: false, reason: `The archive lists ${name} twice.` };
-    if (files.size >= MAX_ENTRIES) return { ok: false, reason: `An archive cannot hold more than ${MAX_ENTRIES} files.` };
+    if (files.size >= maxEntries) return { ok: false, reason: `An archive cannot hold more than ${maxEntries} files.` };
     files.set(name, data);
   }
   return { ok: false, reason: "The archive has no end marker." };

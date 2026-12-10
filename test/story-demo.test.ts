@@ -115,3 +115,63 @@ describe("the demo's Story mode follows a story's own rules", () => {
     assert.equal(last().ending.id, "end");
   });
 });
+
+describe("the demo's stories to download", () => {
+  it("lists the site's stories only when asked, downloads one on request, and shows its pictures from the site", async () => {
+    const site = "https://packs.example/sub/";
+    const remote = {
+      format: 1,
+      id: "far",
+      title: "Far",
+      protagonist: { defaultName: "Harry", fixedName: true, pack: "" },
+      characters: [{ id: "dra", name: "Draconia", pack: "" }],
+      locations: { hall: { name: "Hall", bg: "hall" } },
+      startBeat: "a",
+      beats: [{ id: "a", locationId: "hall", cast: [{ id: "dra", slot: "center" }], summary: "Hall.", script: { speaker: "dra", text: "Hi." }, branches: [] }],
+    };
+    const fetched: string[] = [];
+    const files: Record<string, unknown> = {
+      [`${site}stories.json`]: { format: 1, stories: [{ id: "far", title: "Far", version: "2", notice: "Fan work.", sizes: { archiveBytes: 900, filesBytes: 800 } }, { id: "../bad", title: "Bad" }, { id: "trial", title: "Clash" }] },
+      [`${site}stories/far/story.json`]: remote,
+      [`${site}stories/far/files.json`]: ["story.json", "NOTICE.md", "backgrounds/hall.png", "sprites/dra/neutral.webp", "sprites/dra/../../x.webp", "protagonist.png"],
+    };
+    const fetchJson = async (url: string): Promise<unknown> => {
+      fetched.push(url);
+      if (!(url in files)) throw new Error("404");
+      return files[url];
+    };
+    const sent: any[] = [];
+    const ctl = createDemoStory({ storySite: site, fetchJson, storiesPromise: Promise.resolve([story()]), packsPromise: Promise.resolve({}), out: (m: any) => sent.push(m) });
+    await ctl.handle({ type: "story-catalog" });
+    assert.equal(fetched.length, 0, "opening the picker fetches nothing");
+
+    await ctl.handle({ type: "story-remote" });
+    const list = sent.findLast((m) => m.type === "story-remote").stories;
+    assert.deepEqual(
+      list.map((s: any) => [s.id, s.host, s.bytes, s.installed, s.blocked]),
+      [
+        ["far", "packs.example", 800, null, false],
+        ["trial", "packs.example", 0, null, true],
+      ],
+    );
+    assert.equal(list[0].notice, "Fan work.");
+
+    await ctl.handle({ type: "story-install", storyId: "far" });
+    assert.equal(sent.findLast((m) => m.type === "story-install-progress").phase, "done");
+    assert.deepEqual(
+      sent.findLast((m) => m.type === "story-catalog").stories.map((s: any) => s.id),
+      ["trial", "far"],
+    );
+    assert.equal(sent.findLast((m) => m.type === "story-remote").stories[0].installed, "2");
+
+    await ctl.handle({ type: "story-start", storyId: "far" });
+    const s = sent.findLast((m) => m.type === "story-state").state;
+    assert.equal(s.bgUrl, `${site}stories/far/backgrounds/hall.png`);
+    assert.equal(s.cast[0].imageUrl, `${site}stories/far/sprites/dra/neutral.webp`);
+    assert.equal(s.protagonistImageUrl, `${site}stories/far/protagonist.png`);
+    assert.ok(fetched.every((u) => u.startsWith(site)), "nothing outside the site is fetched");
+
+    await ctl.handle({ type: "story-install", storyId: "trial" });
+    assert.equal(sent.findLast((m) => m.type === "story-install-progress").phase, "error", "a bundled story is never replaced");
+  });
+});
