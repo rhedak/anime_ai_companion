@@ -564,6 +564,52 @@ export function createStoryUI(hooks) {
     }
   }
 
+  /** Where each picture's figure starts, as a share of its height, so a phone can frame her from the head down. */
+  const figureTops = new Map();
+
+  /** @param {HTMLImageElement} img */
+  function measureTop(img) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 48;
+    canvas.height = 96;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    if (!context) return 0;
+    try {
+      context.drawImage(img, 0, 0, canvas.width, canvas.height);
+      const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+      for (let i = 3; i < data.length; i += 4) if (data[i] > 40) return Math.floor(i / 4 / canvas.width) / canvas.height;
+    } catch {}
+    return 0;
+  }
+
+  /** One figure top for the whole scene, the tallest one's, so people keep their heights beside each other. */
+  function frameSprites() {
+    const urls = activeSprites.map((sprite) => sprite.baseUrl);
+    spritesEl.dataset.count = String(urls.length);
+    const apply = () => {
+      const known = urls.filter((url) => figureTops.has(url)).map((url) => figureTops.get(url));
+      spritesEl.style.setProperty("--figure-top", String(known.length ? Math.min(...known) : 0));
+    };
+    for (const sprite of activeSprites) {
+      if (figureTops.has(sprite.baseUrl)) continue;
+      sprite.img.addEventListener(
+        "load",
+        () => {
+          figureTops.set(sprite.baseUrl, measureTop(sprite.img));
+          apply();
+        },
+        { once: true },
+      );
+    }
+    apply();
+  }
+
+  /** On a phone the top bar's buttons are a menu. @param {boolean} open */
+  function setMenu(open) {
+    el("story-menu").closest(".story-bar")?.classList.toggle("menu-open", open);
+    el("story-menu").setAttribute("aria-expanded", String(open));
+  }
+
   function applyFooter() {
     protagWrap.classList.toggle("folded", footerFolded);
     const button = el("story-toggle-footer");
@@ -636,6 +682,7 @@ export function createStoryUI(hooks) {
         }
         spritesEl.appendChild(wrap);
       }
+      frameSprites();
       startSpriteAnimations();
     }
 
@@ -791,6 +838,11 @@ export function createStoryUI(hooks) {
     statusDrawer.hidden = !next;
   });
   applyFooter();
+  el("story-menu").addEventListener("click", () => setMenu(el("story-menu").getAttribute("aria-expanded") !== "true"));
+  // A tap anywhere else, a menu entry included, closes it.
+  document.addEventListener("click", (event) => {
+    if (event.target !== el("story-menu")) setMenu(false);
+  });
   el("story-toggle-footer").addEventListener("click", () => {
     footerFolded = !footerFolded;
     try {
@@ -844,7 +896,9 @@ export function createStoryUI(hooks) {
   });
   stopBtn.addEventListener("click", () => hooks.send({ type: "story-stop" }));
   document.addEventListener("keydown", (e) => {
-    if (active && e.key === "Escape") closeDrawers();
+    if (!active || e.key !== "Escape") return;
+    setMenu(false);
+    closeDrawers();
   });
 
   return {
