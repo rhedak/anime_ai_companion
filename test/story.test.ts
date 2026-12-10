@@ -250,6 +250,7 @@ describe("story files and brains that misbehave", () => {
       const prompt = buildStorySystemPrompt(manifest, state);
       assert.match(prompt, /speaker=<mio\|narrator>/);
       assert.doesNotMatch(prompt, /risa|franzi|Minazuki|undefined/i);
+      assert.doesNotMatch(prompt, /age 0/, "an age the story does not give is left out");
       assert.doesNotMatch(buildStoryTurnContext(manifest, state, true), /undefined/);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });

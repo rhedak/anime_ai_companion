@@ -694,7 +694,7 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
   const castLines = manifest.characters
     .map(
       (c) =>
-        `- **${c.name}** (id: \`${c.id}\`, age ${c.age}, ${c.role}): ${c.personality} Voice: ${c.voice}`,
+        `- **${c.name}** (id: \`${c.id}\`${c.age > 0 ? `, age ${c.age}` : ""}, ${c.role}): ${c.personality} Voice: ${c.voice}`,
     )
     .join("\n");
 
@@ -709,7 +709,7 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
     settingLine && `Setting: ${settingLine}.`,
     manifest.setting.crucible && `Central crucible: ${manifest.setting.crucible}`,
     ``,
-    `Protagonist: ${state.protagonistName} (age ${manifest.protagonist.age}). ${manifest.protagonist.bio}`,
+    `Protagonist: ${state.protagonistName}${manifest.protagonist.age > 0 ? ` (age ${manifest.protagonist.age})` : ""}. ${manifest.protagonist.bio}`,
     ``,
     `Cast:`,
     castLines,
