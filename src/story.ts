@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { conditionHolds as sharedConditionHolds, openBranches as sharedOpenBranches, whenLabel as sharedWhenLabel } from "../public/story-rules.js";
 
 export type StorySlot = "left" | "center" | "right";
 export type StoryEmotion = "neutral" | "happy" | "shy" | "surprised" | "sad" | "angry" | "thinking";
@@ -42,6 +43,16 @@ export interface StoryBranch {
   affection?: Record<string, number>;
   setFlags?: string[];
   requires?: StoryCondition;
+  /** The button text when the story is played without a brain (the browser demo). */
+  label?: string;
+}
+
+/** A beat written out for playing without a brain: the scene's text, who says it, and variants for flags and affection. */
+export interface StoryScript {
+  speaker?: string;
+  emotion?: StoryEmotion;
+  text: string;
+  variants?: Array<{ requires?: StoryCondition; speaker?: string; emotion?: StoryEmotion; text: string }>;
 }
 
 /** An ending the story can reach from any beat, when the player does what `when` describes. */
@@ -63,6 +74,7 @@ export interface StoryBeat {
   direction: string;
   ending?: { id: string; title: string };
   branches: StoryBranch[];
+  script?: StoryScript;
 }
 
 export interface StoryManifest {
@@ -231,21 +243,25 @@ function normalizeCondition(v: unknown): StoryCondition | undefined {
   return Object.keys(cond).length ? cond : undefined;
 }
 
-/** Whether a choice's or an anytime ending's condition holds now. No condition always holds. */
+function normalizeScript(v: unknown): StoryScript | undefined {
+  if (!isRecord(v)) return undefined;
+  const emotion = (e: unknown) => (VALID_EMOTIONS.has(e as StoryEmotion) ? (e as StoryEmotion) : undefined);
+  const speaker = (x: unknown) => (SAFE_ID.test(str(x)) ? str(x) : undefined);
+  const variants = records(v.variants)
+    .filter((x) => str(x.text).trim())
+    .map((x) => ({ requires: normalizeCondition(x.requires), speaker: speaker(x.speaker), emotion: emotion(x.emotion), text: str(x.text) }));
+  if (!str(v.text).trim()) return undefined;
+  return { speaker: speaker(v.speaker), emotion: emotion(v.emotion), text: str(v.text), variants: variants.length ? variants : undefined };
+}
+
+/** Whether a choice's or an anytime ending's condition holds now. No condition always holds. (Shared with the browser demo.) */
 export function conditionHolds(cond: StoryCondition | undefined, state: Pick<StorySaveState, "flags" | "affection">): boolean {
-  if (!cond) return true;
-  const has = (f: string) => state.flags.includes(f);
-  if (cond.flags && !cond.flags.every(has)) return false;
-  if (cond.notFlags && cond.notFlags.some(has)) return false;
-  if (cond.anyFlags && !cond.anyFlags.some(has)) return false;
-  for (const [id, min] of Object.entries(cond.minAffection ?? {})) if ((state.affection[id] ?? 0) < min) return false;
-  for (const [id, max] of Object.entries(cond.maxAffection ?? {})) if ((state.affection[id] ?? 0) > max) return false;
-  return true;
+  return sharedConditionHolds(cond, state);
 }
 
 /** The choices of a beat that are open now, in the order the story lists them (the brain's `choice=N` counts these). */
 export function openBranches(beat: StoryBeat, state: Pick<StorySaveState, "flags" | "affection">): StoryBranch[] {
-  return beat.branches.filter((br) => conditionHolds(br.requires, state));
+  return sharedOpenBranches(beat, state);
 }
 
 /** The anytime endings that are open now (never from an ending beat). */
@@ -256,7 +272,7 @@ export function openAnytimeEndings(manifest: StoryManifest, beat: StoryBeat, sta
 
 /** What the page shows for a beat's time: its own label, or "Day N". */
 export function whenLabel(item: { when?: string; day: number }): string {
-  return item.when || `Day ${item.day}`;
+  return sharedWhenLabel(item);
 }
 
 /**
@@ -309,7 +325,9 @@ export function normalizeStory(raw: unknown, id: string): StoryManifest | null {
           affection: numbers(br.affection, 5),
           setFlags: Array.isArray(br.setFlags) ? flagList(br.setFlags) : undefined,
           requires: normalizeCondition(br.requires),
+          label: str(br.label).trim() || undefined,
         })),
+      script: normalizeScript(b.script),
     }));
   if (!beats.length) return null;
   const endingBeats = new Set(beats.filter((b) => b.ending).map((b) => b.id));

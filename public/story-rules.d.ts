@@ -1,0 +1,8 @@
+export interface StoryRuleState {
+  flags: string[];
+  affection: Record<string, number>;
+}
+export function conditionHolds(cond: unknown, state: StoryRuleState): boolean;
+export function openBranches<B extends { requires?: unknown }>(beat: { branches: B[] }, state: StoryRuleState): B[];
+export function whenLabel(item: { when?: string; day?: number }): string;
+export function beatScript(beat: { script?: unknown }, state: StoryRuleState): { speaker?: string; emotion?: string; text: string } | null;

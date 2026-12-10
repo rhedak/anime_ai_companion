@@ -87,6 +87,10 @@ export async function stage(target = out) {
   if (!html.includes(styleTag) || !html.includes("<body>") || !/<title>[^<]*<\/title>/.test(html)) throw new Error("public/index.html has changed shape: update demo/stage.mjs");
   html = html.replace(styleTag, `${styleTag}\n  <link rel="stylesheet" href="demo.css">`);
   html = html.replace(/<title>[^<]*<\/title>/, "<title>Anime AI Companion (demo)</title>");
+  // The demo's stories are played by clicking choices; typing your own is the full app's.
+  const storyLead = "Pick a scenario to play. Type your choices freely in your own words.";
+  if (!html.includes(storyLead)) throw new Error("public/index.html's Story picker line has changed: update demo/stage.mjs");
+  html = html.replace(storyLead, "Pick a scenario to play. In this demo you pick from the choices; the full app lets you answer in your own words.");
   html = html.replace(
     "<body>",
     `<body class="demo">
@@ -122,7 +126,8 @@ export async function stage(target = out) {
   // Bundled Story mode scenarios only, never anything from data/ (JSON manifests + backgrounds/protagonist portrait for the choice-driven VN demo).
   const storiesRoot = join(root, "stories");
   const stagedStories = [];
-  const storyAssets = { backgrounds: {}, endings: {}, protagonist: null };
+  // `protagonist` is the first story's picture (older pages read only that); `protagonists` and `sprites` are per story.
+  const storyAssets = { backgrounds: {}, endings: {}, protagonist: null, protagonists: {}, sprites: {} };
   if (existsSync(storiesRoot)) {
     for (const ent of readdirSync(storiesRoot, { withFileTypes: true })) {
       if (!ent.isDirectory()) continue;
@@ -161,6 +166,25 @@ export async function stage(target = out) {
       if (existsSync(bundledProtag)) {
         cpSync(bundledProtag, join(target, "stories", ent.name, "protagonist.webp"));
         if (!storyAssets.protagonist) storyAssets.protagonist = `stories/${encodeURIComponent(ent.name)}/protagonist.webp`;
+        storyAssets.protagonists[ent.name] = `stories/${encodeURIComponent(ent.name)}/protagonist.webp`;
+      }
+      // A story's own character sprites (sprites/<character>/<emotion>[-blink|-talkN].webp), the same names the server accepts.
+      const spriteSrc = join(storiesRoot, ent.name, "sprites");
+      if (existsSync(spriteSrc)) {
+        const byChar = {};
+        for (const c of readdirSync(spriteSrc, { withFileTypes: true })) {
+          if (!c.isDirectory() || !/^[a-z0-9][a-z0-9_-]{0,47}$/.test(c.name)) continue;
+          const stems = {};
+          for (const f of readdirSync(join(spriteSrc, c.name))) {
+            const m = /^((?:neutral|happy|shy|surprised|sad|angry|thinking)(?:-blink|-talk[1-3])?)\.(webp|png)$/.exec(f);
+            if (!m || stems[m[1]]) continue;
+            mkdirSync(join(target, "stories", ent.name, "sprites", c.name), { recursive: true });
+            cpSync(join(spriteSrc, c.name, f), join(target, "stories", ent.name, "sprites", c.name, f));
+            stems[m[1]] = `stories/${encodeURIComponent(ent.name)}/sprites/${encodeURIComponent(c.name)}/${f}`;
+          }
+          if (Object.keys(stems).length) byChar[c.name] = stems;
+        }
+        if (Object.keys(byChar).length) storyAssets.sprites[ent.name] = byChar;
       }
     }
   }

@@ -4,10 +4,13 @@
  * handcrafted beat prose + clickable choices, and persists saves in localStorage.
  */
 
+import { beatScript, openBranches, whenLabel } from "../public/story-rules.js";
+
 const DOWNLOAD_URL = "https://rhedak.github.io/anime_ai_companion/download.html";
 
 /**
- * Handcrafted beat prose + speaker + choice labels for the offline demo edition of `university-town`.
+ * Handcrafted beat prose + speaker + choice labels for the offline demo edition of `university-town`. Another story carries its own, in
+ * its beats' `script` and its choices' `label` (`beatScript` in `public/story-rules.js`), which win over these.
  * `{name}` is replaced with the player's chosen protagonist name.
  */
 const SCRIPTED_BEATS = {
@@ -179,6 +182,13 @@ const SCRIPTED_BEATS = {
   },
 };
 
+/** The button text of a choice: the story's own `label`, the handwritten one for the bundled story, or the intent the brain is given. */
+function choiceLabel(manifest, beat, index) {
+  const branch = beat.branches[index];
+  const own = typeof branch?.label === "string" && branch.label.trim() ? branch.label : null;
+  return own || (manifest.id === "university-town" ? SCRIPTED_BEATS[beat.id]?.choices?.[index] : null) || branch?.intent || "";
+}
+
 function cleanName(raw, fallback = "Ren") {
   const s = String(raw || "").replace(/\s+/g, " ").trim();
   return /^[\p{L}\p{N} .'’_-]{1,24}$/u.test(s) && /[\p{L}\p{N}]/u.test(s) ? s : fallback;
@@ -207,12 +217,12 @@ function removeLocal(key) {
 
 /**
  * Creates an in-browser Story mode controller for `demo/local-socket.js`.
- * @param {{ storiesPromise: Promise<any[]>; packsPromise: Promise<Record<string, any>>; storyAssetsPromise?: Promise<{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null }>; out: (msg: any) => void }} opts
+ * @param {{ storiesPromise: Promise<any[]>; packsPromise: Promise<Record<string, any>>; storyAssetsPromise?: Promise<{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null; protagonists?: Record<string, string>; sprites?: Record<string, Record<string, Record<string, string>>> }>; out: (msg: any) => void }} opts
  */
 export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromise = Promise.resolve({ backgrounds: {}, endings: {}, protagonist: null }), out }) {
   let manifests = [];
   let packs = {};
-  /** @type {{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null }} */
+  /** @type {{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null; protagonists?: Record<string, string>; sprites?: Record<string, Record<string, Record<string, string>>> }} */
   let storyAssets = { backgrounds: {}, endings: {}, protagonist: null };
   let ready = false;
   let activeManifest = null;
@@ -238,6 +248,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
         label: slot.replace(/^slot-/, "Slot "),
         protagonistName: saved.protagonistName,
         day: saved.day,
+        when: whenLabel(saved),
         timeOfDay: saved.timeOfDay,
         locationName: saved.locationName,
         beatId: saved.beatId,
@@ -270,8 +281,28 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
     };
   }
 
-  function buildBeatTurn(manifest, beat, protagonistName) {
-    const script = SCRIPTED_BEATS[beat.id];
+  /**
+   * A story's own sprites (staged from its sprites/ folder) for one character, with the same fallbacks as the server: the emotion, else
+   * neutral; its blink and talking pictures; a thinking glance.
+   */
+  function storySpriteAnims(storyId, charId, emotion) {
+    const stems = storyAssets?.sprites?.[storyId]?.[charId];
+    if (!stems) return null;
+    const base = stems[emotion] ? emotion : stems.neutral ? "neutral" : null;
+    if (!base) return null;
+    const talk = [1, 2, 3].map((n) => stems[`${base}-talk${n}`]).filter(Boolean);
+    const neutralTalk = [1, 2, 3].map((n) => stems[`neutral-talk${n}`]).filter(Boolean);
+    const alt = emotion === "thinking" ? "neutral" : "thinking";
+    return {
+      imageUrl: stems[base],
+      blinkUrl: stems[`${base}-blink`] || stems["neutral-blink"] || null,
+      talkUrls: talk.length ? talk : neutralTalk,
+      altUrl: alt !== base && stems[alt] ? stems[alt] : null,
+    };
+  }
+
+  function buildBeatTurn(manifest, beat, protagonistName, state) {
+    const script = beatScript(beat, state) ?? (manifest.id === "university-town" ? SCRIPTED_BEATS[beat.id] : undefined);
     const speaker = script?.speaker ?? beat.cast[0]?.id ?? "narrator";
     const emotion = script?.emotion ?? beat.cast[0]?.emotion ?? "neutral";
     const char = manifest.characters.find((c) => c.id === speaker);
@@ -286,6 +317,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
       text,
       beatId: beat.id,
       day: beat.day,
+      when: whenLabel(beat),
       timeOfDay: beat.timeOfDay,
       locationName: loc.name,
       timestamp: Date.now(),
@@ -295,15 +327,15 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
   function toClientState() {
     if (!activeManifest || !state) return null;
     const beat = activeManifest.beats.find((b) => b.id === state.beatId) ?? activeManifest.beats[0];
-    const script = SCRIPTED_BEATS[beat.id];
     const loc = activeManifest.locations[beat.locationId] ?? { name: beat.locationId };
-    const choices = (beat.branches || []).map((br, idx) => ({
-      index: idx,
-      label: script?.choices?.[idx] || br.intent,
-    }));
+    // Only the choices whose condition holds, each keeping its place in the story's list (that index is what the page sends back).
+    const open = openBranches(beat, state);
+    const choices = (beat.branches || []).flatMap((br, idx) => (open.includes(br) ? [{ index: idx, label: choiceLabel(activeManifest, beat, idx) }] : []));
     const cast = (state.cast || []).map((m) => {
       const char = activeManifest.characters.find((c) => c.id === m.id);
-      const anim = char ? resolveSpriteAnims(char.pack, m.emotion) : { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null };
+      const anim =
+        storySpriteAnims(activeManifest.id, m.id, m.emotion) ??
+        (char ? resolveSpriteAnims(char.pack, m.emotion) : { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null });
       return {
         id: m.id,
         name: char?.name ?? m.id,
@@ -327,9 +359,14 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
       protagonistName: state.protagonistName,
       castNames: (activeManifest.characters ?? []).map((c) => c.name),
       settingLine: [activeManifest.setting?.town, activeManifest.setting?.university].filter(Boolean).join(" & "),
-      protagonistImageUrl: resolveSprite(activeManifest.protagonist.pack, "neutral") || storyAssets?.protagonist || null,
+      protagonistImageUrl:
+        storyAssets?.protagonists?.[activeManifest.id] ||
+        resolveSprite(activeManifest.protagonist.pack, "neutral") ||
+        (storyAssets?.protagonists ? null : storyAssets?.protagonist) ||
+        null,
       beatId: state.beatId,
       day: state.day,
+      when: whenLabel(state),
       timeOfDay: state.timeOfDay,
       locationName: loc.name,
       bgUrl,
@@ -339,11 +376,13 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
       speakerName: state.speakerName,
       emotion: state.emotion,
       affection: { ...state.affection },
+      affectionLabel: activeManifest.affectionLabel || "Affection",
       flags: [...state.flags],
       improvTurns: 0,
       maxImprovTurns: activeManifest.maxImprovTurns,
       divergenceScore: 0,
       divergenceThreshold: activeManifest.divergenceThreshold,
+      workModeHandoff: false,
       suggestWorkMode: false,
       ending: state.ending,
       endingImageUrl,
@@ -365,6 +404,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
         subtitle: m.subtitle,
         blurb: m.blurb,
         defaultProtagonistName: m.protagonist.defaultName,
+        fixedProtagonistName: m.protagonist.fixedName === true,
         protagonistPack: m.protagonist.pack,
         characters: m.characters.map((c) => ({ id: c.id, name: c.name, pack: c.pack, role: c.role })),
         source: "bundled",
@@ -375,6 +415,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
               label: "Auto-save",
               protagonistName: auto.protagonistName,
               day: auto.day,
+              when: whenLabel(auto),
               timeOfDay: auto.timeOfDay,
               locationName: auto.locationName,
               beatId: auto.beatId,
@@ -400,7 +441,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
   function enterBeat(manifest, prevState, beatId) {
     const beat = manifest.beats.find((b) => b.id === beatId) ?? manifest.beats[0];
     const loc = manifest.locations[beat.locationId] ?? { name: beat.locationId };
-    const turn = buildBeatTurn(manifest, beat, prevState.protagonistName);
+    const turn = buildBeatTurn(manifest, beat, prevState.protagonistName, prevState);
     const cast = beat.cast.map((m) => ({
       ...m,
       emotion: m.id === turn.speaker ? turn.emotion : m.emotion,
@@ -409,6 +450,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
       ...prevState,
       beatId: beat.id,
       day: beat.day,
+      when: whenLabel(beat),
       timeOfDay: beat.timeOfDay,
       locationId: beat.locationId,
       locationName: loc.name,
@@ -446,7 +488,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
         for (const c of m.characters) affection[c.id] = 0;
         const base = {
           storyId: m.id,
-          protagonistName: cleanName(msg.protagonistName, m.protagonist.defaultName),
+          protagonistName: m.protagonist.fixedName === true ? cleanName(m.protagonist.defaultName) : cleanName(msg.protagonistName, m.protagonist.defaultName),
           beatId: m.startBeat,
           day: 1,
           timeOfDay: "Morning",
@@ -487,9 +529,9 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
         if (!activeManifest || !state) return true;
         const beat = activeManifest.beats.find((b) => b.id === state.beatId);
         const branch = beat?.branches?.[msg.index];
-        if (!beat || !branch) return true;
-        const script = SCRIPTED_BEATS[beat.id];
-        const chosenText = script?.choices?.[msg.index] || branch.intent;
+        // A closed choice cannot be taken, even by a page that still shows it.
+        if (!beat || !branch || !openBranches(beat, state).includes(branch)) return true;
+        const chosenText = choiceLabel(activeManifest, beat, msg.index);
         const loc = activeManifest.locations[beat.locationId] ?? { name: beat.locationId };
         const nextAffection = { ...state.affection };
         if (branch.affection) {
@@ -515,6 +557,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
               text: chosenText,
               beatId: beat.id,
               day: beat.day,
+              when: whenLabel(beat),
               timeOfDay: beat.timeOfDay,
               locationName: loc.name,
               timestamp: Date.now(),

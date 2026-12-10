@@ -45,6 +45,19 @@ is set only by a choice (or by the brain, if the story lists it under `flags`).
 `anytimeEndings` are endings the brain may go to from any beat, each with a sentence saying when (`{ "beat": "bad_expelled", "when": "Harry
 keeps sneaking out after being warned" }`); the beat must have an `ending`.
 
+### Playing without a brain
+
+The browser demo plays a story by clicking, with no brain. For that a beat can carry its scene written out, `script`, and a choice its button
+text, `label` (otherwise the button shows the `intent`). `{name}` in the text is the player's name. A script's `variants` are tried in order
+and the first whose `requires` holds is shown, so one beat can read differently for a player who made other choices:
+
+```json
+"script": { "speaker": "draconia", "emotion": "neutral", "text": "*The train rocks north.* ...",
+  "variants": [ { "requires": { "flags": ["flying_race"] }, "text": "..." } ] }
+```
+
+The full app gives the brain the `summary` and ignores `script`; the choices and their conditions are the same in both.
+
 ### Other settings
 
 | Setting | What it does |
