@@ -178,12 +178,15 @@ export function createStoryService(deps: StoryServiceDeps) {
     const cast: StorySpriteView[] = state.cast.map((m) => {
       const char = manifest!.characters.find((c) => c.id === m.id);
       const pack = char?.pack ?? "";
-      // The story's own sprites first; a picture pack only for a character the story has none for.
-      const own = animationUrls(
-        m.emotion,
-        (stem) => resolveStorySpritePath(manifest!.id, m.id, stem, deps.bundledStoriesDir, deps.userStoriesDir) !== null,
-        (stem) => `/story-sprite/${encodeURIComponent(manifest!.id)}/${encodeURIComponent(m.id)}/${encodeURIComponent(stem)}`,
-      );
+      // The story's own sprites first (the scene's look of the character, else their own); a picture pack only for one the story has none for.
+      const ownSprites = (folder: string) =>
+        animationUrls(
+          m.emotion,
+          (stem) => resolveStorySpritePath(manifest!.id, folder, stem, deps.bundledStoriesDir, deps.userStoriesDir) !== null,
+          (stem) => `/story-sprite/${encodeURIComponent(manifest!.id)}/${encodeURIComponent(folder)}/${encodeURIComponent(stem)}`,
+        );
+      const looked = m.look ? ownSprites(m.look) : NO_SPRITE;
+      const own = looked.imageUrl ? looked : ownSprites(m.id);
       const anim = own.imageUrl ? own : pack ? resolvePackAnimationUrls(pack, m.emotion, deps.userPacksDir, deps.bundledPacksDir) : NO_SPRITE;
       return {
         id: m.id,

@@ -20,7 +20,7 @@ function story() {
         id: "a",
         when: "31 July 1991",
         locationId: "shop",
-        cast: [{ id: "dra", slot: "center" }],
+        cast: [{ id: "dra", slot: "center", look: "dra-robes" }],
         summary: "The brain's summary.",
         script: { speaker: "dra", emotion: "happy", text: "Hello, {name}." },
         branches: [
@@ -51,7 +51,7 @@ function story() {
 
 function harness() {
   const sent: any[] = [];
-  const assets = { backgrounds: {}, endings: {}, protagonist: null, protagonists: { trial: "stories/trial/protagonist.webp" }, sprites: { trial: { dra: { neutral: "s/dra/neutral.webp", happy: "s/dra/happy.webp", "happy-blink": "s/dra/happy-blink.webp" } } } };
+  const assets = { backgrounds: {}, endings: {}, protagonist: null, protagonists: { trial: "stories/trial/protagonist.webp" }, sprites: { trial: { dra: { neutral: "s/dra/neutral.webp", happy: "s/dra/happy.webp", "happy-blink": "s/dra/happy-blink.webp" }, "dra-robes": { neutral: "s/dra-robes/neutral.webp" } } } };
   const ctl = createDemoStory({ storiesPromise: Promise.resolve([story()]), packsPromise: Promise.resolve({}), storyAssetsPromise: Promise.resolve(assets), out: (m: any) => sent.push(m) });
   const last = () => [...sent].reverse().find((m) => m.type === "story-state")?.state;
   return { ctl, sent, last };
@@ -78,8 +78,8 @@ describe("the demo's Story mode follows a story's own rules", () => {
         [1, "Be cold"],
       ],
     );
-    assert.equal(s.cast[0].imageUrl, "s/dra/happy.webp");
-    assert.equal(s.cast[0].blinkUrl, "s/dra/happy-blink.webp");
+    assert.equal(s.cast[0].imageUrl, "s/dra-robes/neutral.webp", "the scene's look wins, with the folder's neutral for a missing emotion");
+    assert.equal(s.cast[0].blinkUrl, null);
   });
 
   it("refuses a closed choice, and a choice's trust and flags open the next ones", async () => {

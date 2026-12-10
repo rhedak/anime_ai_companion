@@ -457,6 +457,7 @@ export function createDemoStory({
     const cast = (state.cast || []).map((m) => {
       const char = activeManifest.characters.find((c) => c.id === m.id);
       const anim =
+        (m.look ? storySpriteAnims(activeManifest.id, m.look, m.emotion) : null) ??
         storySpriteAnims(activeManifest.id, m.id, m.emotion) ??
         (char ? resolveSpriteAnims(char.pack, m.emotion) : { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null });
       return {

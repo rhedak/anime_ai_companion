@@ -93,6 +93,7 @@ Pictures are optional, and go in the same folder:
 | An ending's illustration | `endings/<id>.webp`, the `id` of an ending |
 | You | `protagonist.webp` |
 | A character | `sprites/<character id>/<emotion>.webp` |
+| A character in another outfit | `sprites/<look>/<emotion>.webp`, with `"look": "<look>"` on that scene's `cast` entry |
 
 `.png` and `.jpg` work too. A character's sprites are named after the emotions (`neutral`, `happy`, `shy`, `surprised`, `sad`, `angry`,
 `thinking`), and `neutral` alone is enough: a missing emotion shows `neutral`. `neutral-blink` and `neutral-talk1` to `-talk3` make her blink and

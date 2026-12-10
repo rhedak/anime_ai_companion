@@ -23,6 +23,8 @@ export interface StoryCastMember {
   id: string;
   slot: StorySlot;
   emotion: StoryEmotion;
+  /** Another picture folder under sprites/ for this scene (an outfit); the character's own folder when it is not there. */
+  look?: string;
 }
 
 /**
@@ -313,6 +315,7 @@ export function normalizeStory(raw: unknown, id: string): StoryManifest | null {
           id: str(m.id),
           slot: m.slot === "left" || m.slot === "right" ? m.slot : ("center" as StorySlot),
           emotion: VALID_EMOTIONS.has(m.emotion as StoryEmotion) ? (m.emotion as StoryEmotion) : "neutral",
+          ...(SAFE_ID.test(str(m.look)) ? { look: str(m.look) } : {}),
         })),
       summary: str(b.summary),
       direction: str(b.direction),

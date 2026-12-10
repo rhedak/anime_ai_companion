@@ -448,7 +448,10 @@ describe("stories with conditions, anytime endings and their own sprites", () =>
     try {
       const user = path.join(tmp, "stories");
       fs.mkdirSync(path.join(user, "trust", "sprites", "dra"), { recursive: true });
-      fs.writeFileSync(path.join(user, "trust", "story.json"), JSON.stringify({ ...raw, characters: [{ id: "dra", name: "Dra", pack: "risa-dress" }, { id: "her", name: "Her", pack: "risa-dress" }] }));
+      const beats = raw.beats.map((b, i) => (i === 0 ? { ...b, cast: [{ id: "her", slot: "left", look: "her-robes" }] } : b));
+      fs.writeFileSync(path.join(user, "trust", "story.json"), JSON.stringify({ ...raw, beats, characters: [{ id: "dra", name: "Dra", pack: "risa-dress" }, { id: "her", name: "Her", pack: "risa-dress" }] }));
+      fs.mkdirSync(path.join(user, "trust", "sprites", "her-robes"), { recursive: true });
+      fs.writeFileSync(path.join(user, "trust", "sprites", "her-robes", "neutral.webp"), "x");
       for (const stem of ["neutral", "neutral-blink", "neutral-talk1", "thinking"]) fs.writeFileSync(path.join(user, "trust", "sprites", "dra", `${stem}.webp`), "x");
       fs.writeFileSync(path.join(user, "trust", "secret.webp"), "x");
 
@@ -493,6 +496,7 @@ describe("stories with conditions, anytime endings and their own sprites", () =>
         assert.equal(dra.blinkUrl, "/story-sprite/trust/dra/neutral-blink");
         assert.deepEqual(dra.talkUrls, ["/story-sprite/trust/dra/neutral-talk1"]);
         assert.equal(dra.altUrl, "/story-sprite/trust/dra/thinking");
+        assert.equal(st.cast.find((c) => c.id === "her")!.imageUrl, "/story-sprite/trust/her-robes/neutral", "the scene's look of a character");
         assert.equal(svc.resolveSprite("trust", "dra", "neutral-blink"), path.join(user, "trust", "sprites", "dra", "neutral-blink.webp"));
         const item = svc.getCatalog().find((i) => i.id === "trust")!;
         assert.equal(item.fixedProtagonistName, true);
