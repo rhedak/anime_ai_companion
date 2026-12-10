@@ -1,0 +1,256 @@
+{
+  "version": 1,
+  "width": 864,
+  "height": 1152,
+  "headPivot": [
+    0.5133,
+    0.1853
+  ],
+  "layers": [
+    {
+      "id": "back_hair",
+      "file": "back_hair.webp",
+      "z": 0,
+      "group": "head",
+      "depth": -0.35,
+      "pivot": [
+        0.5249,
+        0.0582
+      ],
+      "spring": {
+        "stiffness": 14,
+        "damping": 0.78,
+        "sway": 1
+      }
+    },
+    {
+      "id": "arm_l",
+      "file": "arm_l.webp",
+      "z": 1,
+      "group": "body",
+      "depth": -0.04,
+      "pivot": [
+        0.408,
+        0.358
+      ],
+      "spring": {
+        "stiffness": 20,
+        "damping": 0.82,
+        "sway": 0.35
+      }
+    },
+    {
+      "id": "arm_r",
+      "file": "arm_r.webp",
+      "z": 2,
+      "group": "body",
+      "depth": -0.04,
+      "pivot": [
+        0.64,
+        0.358
+      ],
+      "spring": {
+        "stiffness": 20,
+        "damping": 0.82,
+        "sway": 0.35
+      }
+    },
+    {
+      "id": "torso",
+      "file": "torso.webp",
+      "z": 3,
+      "group": "body",
+      "depth": 0,
+      "pivot": [
+        0.5,
+        0.72
+      ]
+    },
+    {
+      "id": "head_base",
+      "file": "head_base.webp",
+      "z": 4,
+      "group": "head",
+      "depth": 0.08,
+      "pivot": [
+        0.5133,
+        0.1853
+      ]
+    },
+    {
+      "id": "eye_sclera",
+      "file": "eye_sclera.webp",
+      "z": 5,
+      "group": "eyes",
+      "depth": 0.14,
+      "pivot": [
+        0.5168,
+        0.2096
+      ]
+    },
+    {
+      "id": "iris_l",
+      "file": "iris_l.webp",
+      "z": 6,
+      "group": "iris",
+      "depth": 0.15,
+      "pivot": [
+        0.4653,
+        0.214
+      ],
+      "clipTo": "eye_sclera"
+    },
+    {
+      "id": "iris_r",
+      "file": "iris_r.webp",
+      "z": 7,
+      "group": "iris",
+      "depth": 0.15,
+      "pivot": [
+        0.5631,
+        0.2062
+      ],
+      "clipTo": "eye_sclera"
+    },
+    {
+      "id": "eyelashes_open",
+      "file": "eyelashes_open.webp",
+      "z": 8,
+      "group": "eyes",
+      "depth": 0.17,
+      "pivot": [
+        0.5156,
+        0.2096
+      ]
+    },
+    {
+      "id": "eyelashes_happy",
+      "file": "eyelashes_happy.webp",
+      "z": 9,
+      "group": "eyes",
+      "depth": 0.17,
+      "pivot": [
+        0.515,
+        0.2127
+      ],
+      "hidden": true
+    },
+    {
+      "id": "eyelashes_closed",
+      "file": "eyelashes_closed.webp",
+      "z": 10,
+      "group": "eyes",
+      "depth": 0.17,
+      "pivot": [
+        0.5162,
+        0.2218
+      ],
+      "hidden": true
+    },
+    {
+      "id": "mouth_closed",
+      "file": "mouth_closed.webp",
+      "z": 11,
+      "group": "mouth",
+      "depth": 0.16,
+      "pivot": [
+        0.5185,
+        0.26
+      ]
+    },
+    {
+      "id": "mouth_a",
+      "file": "mouth_a.webp",
+      "z": 12,
+      "group": "mouth",
+      "depth": 0.16,
+      "pivot": [
+        0.5191,
+        0.263
+      ],
+      "hidden": true
+    },
+    {
+      "id": "mouth_o",
+      "file": "mouth_o.webp",
+      "z": 13,
+      "group": "mouth",
+      "depth": 0.16,
+      "pivot": [
+        0.5191,
+        0.2626
+      ],
+      "hidden": true
+    },
+    {
+      "id": "brow_l",
+      "file": "brow_l.webp",
+      "z": 14,
+      "group": "brow",
+      "depth": 0.18,
+      "pivot": [
+        0.4543,
+        0.1858
+      ]
+    },
+    {
+      "id": "brow_r",
+      "file": "brow_r.webp",
+      "z": 15,
+      "group": "brow",
+      "depth": 0.18,
+      "pivot": [
+        0.5637,
+        0.1758
+      ]
+    },
+    {
+      "id": "side_lock_l",
+      "file": "side_lock_l.webp",
+      "z": 16,
+      "group": "head",
+      "depth": 0.22,
+      "pivot": [
+        0.4074,
+        0.1736
+      ],
+      "spring": {
+        "stiffness": 18,
+        "damping": 0.76,
+        "sway": 0.9
+      }
+    },
+    {
+      "id": "side_lock_r",
+      "file": "side_lock_r.webp",
+      "z": 17,
+      "group": "head",
+      "depth": 0.22,
+      "pivot": [
+        0.6256,
+        0.1623
+      ],
+      "spring": {
+        "stiffness": 18,
+        "damping": 0.76,
+        "sway": 0.9
+      }
+    },
+    {
+      "id": "bangs",
+      "file": "bangs.webp",
+      "z": 18,
+      "group": "head",
+      "depth": 0.26,
+      "pivot": [
+        0.5116,
+        0.0582
+      ],
+      "spring": {
+        "stiffness": 26,
+        "damping": 0.8,
+        "sway": 0.45
+      }
+    }
+  ]
+}

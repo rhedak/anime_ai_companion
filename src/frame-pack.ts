@@ -47,6 +47,30 @@ export interface PackCharacter {
   activities?: Record<string, string>;
 }
 
+/** One layer of a 2.5D deformable WebGL2 rig (`rig/rig.json` inside a pack folder). */
+export interface PackRigLayer {
+  id: string;
+  file: string;
+  /** Resolved URL populated by `packInfo`. */
+  url?: string;
+  z: number;
+  group: "body" | "head" | "eyes" | "iris" | "mouth" | "brow";
+  depth: number;
+  pivot: [number, number];
+  clipTo?: string;
+  spring?: { stiffness: number; damping: number; sway: number };
+  hidden?: boolean;
+}
+
+/** Validated 2.5D rig manifest (`rig/rig.json` inside a pack folder). */
+export interface PackRig {
+  version: 1;
+  width: number;
+  height: number;
+  headPivot: [number, number];
+  layers: PackRigLayer[];
+}
+
 export interface FramePack {
   name: string;
   emotions: Record<string, PackEmotion>;
@@ -54,6 +78,8 @@ export interface FramePack {
   gestures: Record<string, string[]>;
   /** Looping pictures for an activity she is doing (`activity-<name>-<n>`, and `activity-<name>-talk-<n>` for while she speaks). */
   activities: Record<string, PackActivity>;
+  /** Optional 2.5D WebGL2 deformable rig (`rig/rig.json` + layer WebPs in `rig/`). */
+  rig?: PackRig;
   /** Every servable file by its name in the folder. Anything not in here is never sent. */
   files: Map<string, { path: string; mtimeMs: number }>;
   /** Things the user should know: odd sizes, files that were not understood, emotions that fall back. */
@@ -83,6 +109,8 @@ export interface PackInfo {
   gestures: Record<string, string[]>;
   /** Absent in a static copy made before activities existed. */
   activities?: Record<string, PackActivity>;
+  /** Optional 2.5D WebGL2 rig manifest with resolved layer URLs. */
+  rig?: PackRig;
 }
 
 export const MAX_FRAME_BYTES = 8 * 1024 * 1024;
@@ -348,6 +376,7 @@ async function readPackIn(dir: string, name: string, emotions: string[]): Promis
   const characterId = named && CHARACTER_ID.test(named[1].toLowerCase()) ? named[1].toLowerCase() : undefined;
   const lookText = (named ? lookLines.slice(1) : lookLines).filter(Boolean).join(" ");
   if (lookText.length > MAX_LOOK) notes.push(`look.txt is longer than ${MAX_LOOK} characters and was not used.`);
+  const rig = await readRig(folder, files, notes);
   return {
     ok: true,
     pack: {
@@ -355,6 +384,7 @@ async function readPackIn(dir: string, name: string, emotions: string[]): Promis
       emotions: result,
       gestures,
       activities,
+      ...(rig ? { rig } : {}),
       files,
       notes,
       credit: usable ? credit : undefined,
@@ -363,6 +393,75 @@ async function readPackIn(dir: string, name: string, emotions: string[]): Promis
       characterId,
     },
   };
+}
+
+const RIG_GROUPS = new Set(["body", "head", "eyes", "iris", "mouth", "brow"]);
+const RIG_ID = /^[a-z0-9_]{1,40}$/;
+const RIG_FILE = /^[a-z0-9_-]{1,40}\.(webp|png|jpe?g)$/i;
+const MAX_RIG_JSON = 64 * 1024;
+const MAX_RIG_LAYERS = 40;
+
+const num = (v: unknown, min: number, max: number): number | null =>
+  typeof v === "number" && Number.isFinite(v) && v >= min && v <= max ? v : null;
+
+const pair = (v: unknown, min: number, max: number): [number, number] | null => {
+  if (!Array.isArray(v) || v.length !== 2) return null;
+  const a = num(v[0], min, max), b = num(v[1], min, max);
+  return a !== null && b !== null ? [a, b] : null;
+};
+
+/** Reads and strictly validates `<folder>/rig/rig.json` and registers its layer images in `files` under `rig-<file>`. */
+async function readRig(folder: string, files: Map<string, { path: string; mtimeMs: number }>, notes: string[]): Promise<PackRig | undefined> {
+  const rigDir = join(folder, "rig");
+  const jsonPath = join(rigDir, "rig.json");
+  const st = await stat(jsonPath).catch(() => null);
+  if (!st || !st.isFile() || st.size > MAX_RIG_JSON) return undefined;
+  let raw: any;
+  try {
+    raw = JSON.parse(await readFile(jsonPath, "utf8"));
+  } catch {
+    notes.push("rig/rig.json could not be parsed and was ignored.");
+    return undefined;
+  }
+  if (!raw || typeof raw !== "object" || raw.version !== 1) return undefined;
+  const width = num(raw.width, 64, 4096);
+  const height = num(raw.height, 64, 4096);
+  const headPivot = pair(raw.headPivot, 0, 1);
+  if (!width || !height || !headPivot || !Array.isArray(raw.layers) || raw.layers.length === 0 || raw.layers.length > MAX_RIG_LAYERS) {
+    notes.push("rig/rig.json has invalid dimensions or layers and was ignored.");
+    return undefined;
+  }
+  const layers: PackRigLayer[] = [];
+  const seenIds = new Set<string>();
+  const stagedFiles: [string, { path: string; mtimeMs: number }][] = [];
+  for (const item of raw.layers) {
+    if (!item || typeof item !== "object") continue;
+    const id = typeof item.id === "string" && RIG_ID.test(item.id) ? item.id : null;
+    const file = typeof item.file === "string" && RIG_FILE.test(item.file) ? item.file : null;
+    const z = num(item.z, -100, 1000);
+    const group = typeof item.group === "string" && RIG_GROUPS.has(item.group) ? (item.group as PackRigLayer["group"]) : null;
+    const depth = num(item.depth, -2, 2);
+    const pivot = pair(item.pivot, 0, 1);
+    if (!id || seenIds.has(id) || !file || z === null || !group || depth === null || !pivot) return undefined;
+    const filePath = join(rigDir, file);
+    const info = await stat(filePath).catch(() => null);
+    if (!info || !info.isFile() || info.size > MAX_FRAME_BYTES) return undefined;
+    seenIds.add(id);
+    const key = `rig-${file}`;
+    stagedFiles.push([key, { path: filePath, mtimeMs: info.mtimeMs }]);
+    const clipTo = typeof item.clipTo === "string" && RIG_ID.test(item.clipTo) ? item.clipTo : undefined;
+    let spring: PackRigLayer["spring"];
+    if (item.spring && typeof item.spring === "object") {
+      const stiffness = num(item.spring.stiffness, 1, 200);
+      const damping = num(item.spring.damping, 0.1, 0.999);
+      const sway = num(item.spring.sway, 0, 5);
+      if (stiffness !== null && damping !== null && sway !== null) spring = { stiffness, damping, sway };
+    }
+    layers.push({ id, file: key, z, group, depth, pivot, ...(clipTo ? { clipTo } : {}), ...(spring ? { spring } : {}), ...(item.hidden ? { hidden: true } : {}) });
+  }
+  if (!layers.length) return undefined;
+  for (const [k, v] of stagedFiles) files.set(k, v);
+  return { version: 1, width, height, headPivot, layers };
 }
 
 export function packInfo(pack: FramePack, staticBase?: string): PackInfo {
@@ -377,7 +476,10 @@ export function packInfo(pack: FramePack, staticBase?: string): PackInfo {
   }
   const gestures = Object.fromEntries(Object.entries(pack.gestures).map(([name, list]) => [name, list.map(url)]));
   const activities = Object.fromEntries(Object.entries(pack.activities).map(([name, a]) => [name, { loop: a.loop.map(url), talk: a.talk.map(url) }]));
-  return { name: pack.name, character: pack.character?.id, credit: pack.credit, terms: pack.terms, emotions, gestures, activities };
+  const rig = pack.rig
+    ? { ...pack.rig, layers: pack.rig.layers.map((l) => ({ ...l, url: url(l.file) })) }
+    : undefined;
+  return { name: pack.name, character: pack.character?.id, credit: pack.credit, terms: pack.terms, emotions, gestures, activities, ...(rig ? { rig } : {}) };
 }
 
 /** What to tell the model about gestures while this pack is on: which ones show a picture, and that the rest change nothing. */

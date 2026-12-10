@@ -72,7 +72,7 @@ export const PAID_SERVICES: readonly string[] = [XAI, GEMINI, OPENAI];
 export const XAI_BASE = "https://api.x.ai/v1";
 export const XAI_MODEL = "grok-imagine-image-2.0";
 export const GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta";
-export const GEMINI_MODEL = "gemini-3.1-flash-image";
+export const GEMINI_MODEL = "gemini-nano-banana-3";
 export const OPENAI_BASE = "https://api.openai.com/v1";
 export const OPENAI_MODEL = "gpt-image-2.5-sunburst";
 const USD_TICKS = 10_000_000_000; // xAI reports `usage.cost_in_usd_ticks`: 10 000 000 000 ticks are one dollar
@@ -111,8 +111,10 @@ interface PaidAdapter {
   baseEnv: string;
   model: string;
   modelEnv: string;
+  /** Whether the service accepts extra reference images alongside the base image. */
+  supportsReferences?: boolean;
   headers(key: string): Record<string, string>;
-  request(kind: "edit" | "generate", req: { prompt: string; image?: Buffer; width: number; height: number }, model: string): { path: string; body?: Record<string, unknown>; form?: FormData };
+  request(kind: "edit" | "generate", req: { prompt: string; image?: Buffer; references?: Buffer[]; width: number; height: number }, model: string): { path: string; body?: Record<string, unknown>; form?: FormData };
   /** The picture (base64) and what the call cost in dollars (null: the answer does not say), or why there is no picture. */
   read(json: Record<string, any>, model: string): { image: string | null; costUsd: number | null; why?: string };
   /** The service's own words for an error. */
@@ -149,6 +151,7 @@ const xaiAdapter: PaidAdapter = {
  * its first picture rather than draw blind (COMPANION_GEMINI_MODEL can name another model, with that result).
  */
 const GEMINI_PRICES: Record<string, { input: number; text: number; image: number }> = {
+  "gemini-nano-banana-3": { input: 1.5, text: 7.5, image: 30 },
   "gemini-3.1-flash-image": { input: 0.5, text: 3, image: 60 },
   "gemini-2.5-flash-image": { input: 0.3, text: 2.5, image: 30 },
   "gemini-3-pro-image": { input: 2, text: 12, image: 120 },
@@ -162,12 +165,20 @@ const geminiAdapter: PaidAdapter = {
   baseEnv: "COMPANION_GEMINI_BASE",
   model: GEMINI_MODEL,
   modelEnv: "COMPANION_GEMINI_MODEL",
+  supportsReferences: true,
   headers: (key) => ({ "x-goog-api-key": key }),
-  // generateContent: the picture and the words as parts, only a picture asked for back. The size follows the picture sent when no ratio is named.
+  // generateContent: the picture, optional reference pictures, and the words as parts, only a picture asked for back. The size follows the picture sent when no ratio is named.
   request: (_kind, req, model) => ({
     path: `/models/${encodeURIComponent(model)}:generateContent`,
     body: {
-      contents: [{ role: "user", parts: [...(req.image ? [{ inline_data: { mime_type: "image/png", data: req.image.toString("base64") } }] : []), { text: req.prompt }] }],
+      contents: [{
+        role: "user",
+        parts: [
+          ...(req.image ? [{ inline_data: { mime_type: "image/png", data: req.image.toString("base64") } }] : []),
+          ...(req.references ?? []).map((ref) => ({ inline_data: { mime_type: "image/png", data: ref.toString("base64") } })),
+          { text: req.prompt },
+        ],
+      }],
       generationConfig: { responseModalities: ["IMAGE"], imageConfig: { imageSize: "1K" } },
     },
   }),
@@ -279,7 +290,7 @@ function paidBackend(adapter: PaidAdapter, options: PaidOptions): ImageBackend {
   };
 
   async function call(kind: "edit" | "generate", req: { prompt: string; image?: Buffer; references?: Buffer[]; width: number; height: number }, signal?: AbortSignal): Promise<Buffer> {
-    if (req.references?.length) throw new BackendError(`${adapter.label} takes one picture at a time. Use the local model or the by-hand maker for a reference picture.`);
+    if (req.references?.length && !adapter.supportsReferences) throw new BackendError(`${adapter.label} takes one picture at a time. Use the local model or the by-hand maker for a reference picture.`);
     if (!key()) throw new BackendError(missing());
     if (unmetered) throw new BackendError(`${adapter.label} did not say what the last picture cost, so the spending limit cannot be kept. Nothing more is drawn.`);
     if (spent >= options.limitUsd) throw new BackendError(`The spending limit for this pack ($${options.limitUsd.toFixed(2)}) is reached ($${spent.toFixed(2)} spent). Nothing more is drawn; raise it with /studio budget <dollars> and carry on.`);

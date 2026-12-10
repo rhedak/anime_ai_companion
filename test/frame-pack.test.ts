@@ -282,15 +282,48 @@ test("the Risa (dress) pack that ships with the app is complete, with a wave, a 
     assert.ok(e?.blink && e.talk.length === 3, `${emotion}: rest, blink and three mouth openings`);
   }
   assert.deepEqual(r.pack.gestures, { cheer: ["cheer-1.webp", "cheer-2.webp"], wave: ["wave-1.webp", "wave-2.webp"] });
-  const core = [...r.pack.files.keys()].filter((f) => !f.startsWith("activity-"));
+  const core = [...r.pack.files.keys()].filter((f) => !f.startsWith("activity-") && !f.startsWith("rig-"));
+  const rigFiles = [...r.pack.files.keys()].filter((f) => f.startsWith("rig-"));
   assert.equal(core.length, names.length * 5 + 4, "rest, blink and three mouths per emotion, plus the four gesture pictures");
   const loop = Array.from({ length: 71 }, (_, n) => `activity-dancing-${n + 1}.webp`);
   assert.deepEqual(r.pack.activities, { dancing: { loop, talk: [] } }, "a 71-picture dancing loop (12 a second), no talking set");
-  assert.equal(r.pack.files.size, core.length + 71);
+  assert.equal(r.pack.rig?.layers.length, 19, "19-layer 2.5D WebGL2 live rig");
+  assert.equal(rigFiles.length, 19);
+  assert.equal(r.pack.files.size, core.length + 71 + rigFiles.length);
+  const info = packInfo(r.pack);
+  assert.equal(info.rig?.layers.length, 19);
+  assert.ok(info.rig?.layers.every((l) => l.url?.startsWith("/frames/risa-dress/rig-")));
   assert.match(r.pack.credit ?? "", /original character/);
   assert.match(r.pack.terms ?? "", /MIT/);
   const notes = r.pack.notes.join("\n");
   assert.doesNotMatch(notes, /different size|Not used|No pictures for/);
+});
+
+test("rig/rig.json rejects path traversal, SVG files, and missing layer files", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "frames-rig-"));
+  try {
+    await mkdir(join(dir, "bad", "rig"), { recursive: true });
+    await writeFile(join(dir, "bad", "neutral.png"), png(10, 10));
+    // Path traversal attempt
+    await writeFile(join(dir, "bad", "rig", "rig.json"), JSON.stringify({
+      version: 1, width: 100, height: 100, headPivot: [0.5, 0.3],
+      layers: [{ id: "evil", file: "../neutral.png", z: 0, group: "body", depth: 0, pivot: [0.5, 0.5] }],
+    }));
+    const r1 = await readPack(dir, "bad", emotions);
+    assert.ok(r1.ok);
+    assert.equal(r1.pack.rig, undefined);
+    // SVG rejection
+    await writeFile(join(dir, "bad", "rig", "bad.svg"), "<svg/>");
+    await writeFile(join(dir, "bad", "rig", "rig.json"), JSON.stringify({
+      version: 1, width: 100, height: 100, headPivot: [0.5, 0.3],
+      layers: [{ id: "svg", file: "bad.svg", z: 0, group: "body", depth: 0, pivot: [0.5, 0.5] }],
+    }));
+    const r2 = await readPack(dir, "bad", emotions);
+    assert.ok(r2.ok);
+    assert.equal(r2.pack.rig, undefined);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("the Franzi (dirndl) pack that ships with the app is complete, with a wave and a cheer, and carries its credit", async () => {

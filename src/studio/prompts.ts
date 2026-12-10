@@ -5,6 +5,7 @@ export const keyWords: Record<KeyName, string> = {
   magenta: "pure magenta (#ff00ff)",
   green: "pure bright green (#00ff00)",
   cyan: "pure cyan (#00ffff)",
+  slate: "flat cool-slate grey (#cfd5df)",
 };
 
 /**

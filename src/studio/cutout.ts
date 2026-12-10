@@ -11,8 +11,14 @@ import { dilate, dilateSquare, label, makeRaster, openSquare, type Mask, type Ra
  * the same job; this needs no solver and ships in the app. `docs/pack-studio.md` says how the two compare.)
  */
 
-export type KeyName = "magenta" | "green" | "cyan";
-export const KEYS: Record<KeyName, readonly [number, number, number]> = { magenta: [255, 0, 255], green: [0, 255, 0], cyan: [0, 255, 255] };
+export type KeyName = "magenta" | "green" | "cyan" | "slate";
+export const KEYS: Record<KeyName, readonly [number, number, number]> = {
+  magenta: [255, 0, 255],
+  green: [0, 255, 0],
+  cyan: [0, 255, 255],
+  slate: [207, 213, 223],
+};
+const CHROMA_KEYS: readonly ("magenta" | "green" | "cyan")[] = ["magenta", "green", "cyan"];
 
 /**
  * Is this pixel the key colour or a shaded version of it? A model's "flat" colour is never exactly the colour asked for, and a shadow near
@@ -20,6 +26,10 @@ export const KEYS: Record<KeyName, readonly [number, number, number]> = { magent
  * blend with the figure is further from that hue (half dark red hair and half magenta has far more red than blue) and goes to the matting.
  */
 export function isKeyLike(key: KeyName, r: number, g: number, b: number): boolean {
+  if (key === "slate") {
+    const [kr, kg, kb] = KEYS.slate;
+    return Math.hypot(r - kr, g - kg, b - kb) <= 22;
+  }
   if (key === "magenta") {
     const hi = Math.max(r, b), lo = Math.min(r, b);
     return lo >= 70 && hi - lo <= 0.22 * hi && g <= 0.4 * lo;
@@ -32,19 +42,19 @@ export function isKeyLike(key: KeyName, r: number, g: number, b: number): boolea
   return lo >= 70 && hi - lo <= 0.22 * hi && r <= 0.4 * lo;
 }
 
-/** How much of a figure's colours each key comes close to (pixels within its radius): the lowest is the safest key. */
-export function pickKey(figure: Raster): { key: KeyName; shares: Record<KeyName, number> } {
-  const shares: Record<KeyName, number> = { magenta: 0, green: 0, cyan: 0 };
+/** How much of a figure's colours each chroma key comes close to (pixels within its radius): the lowest is the safest key. */
+export function pickKey(figure: Raster): { key: "magenta" | "green" | "cyan"; shares: Record<"magenta" | "green" | "cyan", number> } {
+  const shares: Record<"magenta" | "green" | "cyan", number> = { magenta: 0, green: 0, cyan: 0 };
   let seen = 0;
   for (let i = 0; i < figure.w * figure.h; i++) {
     if (figure.data[i * 4 + 3] < 230) continue;
     seen++;
     const r = figure.data[i * 4], g = figure.data[i * 4 + 1], b = figure.data[i * 4 + 2];
-    for (const key of Object.keys(KEYS) as KeyName[]) {
+    for (const key of CHROMA_KEYS) {
       if (isKeyLike(key, r, g, b)) shares[key]++;
     }
   }
-  const order = (Object.keys(KEYS) as KeyName[]).sort((a, b) => shares[a] - shares[b]);
+  const order = [...CHROMA_KEYS].sort((a, b) => shares[a] - shares[b]);
   const total = Math.max(1, seen);
   for (const key of order) shares[key] = shares[key] / total;
   return { key: order[0], shares };
@@ -72,11 +82,51 @@ export interface Cutout {
   background: Mask;
 }
 
+/** Measure the actual border colour for a cool-slate studio backdrop (median of border pixels). */
+function measureBorderKey(pic: Raster, fallback: readonly [number, number, number]): [number, number, number] {
+  const { w, h, data } = pic;
+  const rs: number[] = [], gs: number[] = [], bs: number[] = [];
+  const push = (x: number, y: number) => {
+    const i = (y * w + x) * 4;
+    rs.push(data[i]); gs.push(data[i + 1]); bs.push(data[i + 2]);
+  };
+  const step = Math.max(1, Math.min(4, Math.floor(Math.min(w, h) / 8)));
+  for (let x = 0; x < w; x += step) { push(x, 0); push(x, h - 1); }
+  for (let y = 0; y < h; y += step) { push(0, y); push(w - 1, y); }
+  if (rs.length < 8) return [fallback[0], fallback[1], fallback[2]];
+  const mid = (v: number[]) => v.sort((a, b) => a - b)[v.length >> 1];
+  return [mid(rs), mid(gs), mid(bs)];
+}
+
 /** The part of the picture that is the key colour, wherever it is: the open background and the enclosed gaps (between strands, between fingers) alike. */
 export function keyBackground(pic: Raster, key: KeyName): Mask {
   const { w, h, data } = pic;
-  const out = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i++) if (isKeyLike(key, data[i * 4], data[i * 4 + 1], data[i * 4 + 2])) out[i] = 1;
+  const n = w * h;
+  const out = new Uint8Array(n);
+  if (key === "slate") {
+    const K = measureBorderKey(pic, KEYS.slate);
+    const dist = new Float32Array(n);
+    for (let i = 0; i < n; i++) dist[i] = Math.hypot(data[i * 4] - K[0], data[i * 4 + 1] - K[1], data[i * 4 + 2] - K[2]);
+    // Border-connected flood fill at tolerance 20, plus tight enclosed slate holes (<= 14) such as gaps between hair strands.
+    const q = new Int32Array(n);
+    let head = 0, tail = 0;
+    const seed = (i: number) => {
+      if (!out[i] && dist[i] <= 20) { out[i] = 1; q[tail++] = i; }
+    };
+    for (let x = 0; x < w; x++) { seed(x); seed((h - 1) * w + x); }
+    for (let y = 0; y < h; y++) { seed(y * w); seed(y * w + (w - 1)); }
+    while (head < tail) {
+      const i = q[head++];
+      const x = i % w, y = (i - x) / w;
+      if (x > 0) seed(i - 1);
+      if (x + 1 < w) seed(i + 1);
+      if (y > 0) seed(i - w);
+      if (y + 1 < h) seed(i + w);
+    }
+    for (let i = 0; i < n; i++) if (!out[i] && dist[i] <= 14) out[i] = 1;
+    return out;
+  }
+  for (let i = 0; i < n; i++) if (isKeyLike(key, data[i * 4], data[i * 4 + 1], data[i * 4 + 2])) out[i] = 1;
   return out;
 }
 
@@ -126,7 +176,7 @@ export function cutout(pic: Raster, options: CutoutOptions): Cutout {
         const fr = data[j * 4], fgc = data[j * 4 + 1], fb = data[j * 4 + 2];
         const dr = fr - K[0], dg = fgc - K[1], db = fb - K[2];
         const dd = dr * dr + dg * dg + db * db;
-        if (dd < 900) continue; // a figure colour that is the key's own cannot tell how much key is in a pixel
+        if (dd < (options.key === "slate" ? 400 : 900)) continue; // a figure colour that is the key's own cannot tell how much key is in a pixel
         const a = Math.min(1, Math.max(0, ((cr - K[0]) * dr + (cg - K[1]) * dg + (cb - K[2]) * db) / dd));
         const er = cr - (a * fr + (1 - a) * K[0]);
         const eg = cg - (a * fgc + (1 - a) * K[1]);
@@ -142,8 +192,10 @@ export function cutout(pic: Raster, options: CutoutOptions): Cutout {
     }
     return { best, alpha: bestA, f: bf };
   };
-  // A pixel far from the key colour is a pure figure colour (every colour a figure has is at least 200 from a key picked by `pickKey`).
-  const pure = (j: number) => !background[j] && Math.hypot(data[j * 4] - K[0], data[j * 4 + 1] - K[1], data[j * 4 + 2] - K[2]) >= 200;
+  // A pixel far from the key colour is a pure figure colour (slate is closer to white sclera, so its threshold is lower than saturated chroma keys).
+  const pureDist = options.key === "slate" ? 55 : 200;
+  const awayDist = options.key === "slate" ? 40 : 120;
+  const pure = (j: number) => !background[j] && Math.hypot(data[j * 4] - K[0], data[j * 4 + 1] - K[1], data[j * 4 + 2] - K[2]) >= pureDist;
   for (const i of unknown) {
     let found = explain(i, R, solid);
     // A flyaway strand hangs in the air with no solid pixel near: look much further for a pure figure colour (the strand comes out of the hair mass).
@@ -151,7 +203,7 @@ export function cutout(pic: Raster, options: CutoutOptions): Cutout {
     let { alpha: a, f } = found;
     if (found.best === Infinity) {
       const away = Math.hypot(data[i * 4] - K[0], data[i * 4 + 1] - K[1], data[i * 4 + 2] - K[2]);
-      a = away > 120 ? 1 : 0;
+      a = away > awayDist ? 1 : 0;
       f = [data[i * 4], data[i * 4 + 1], data[i * 4 + 2]];
     }
     alpha[i] = a;
@@ -225,8 +277,48 @@ export function applyFloor(alpha: Float32Array, w: number, h: number, floor: num
   return out;
 }
 
+/**
+ * Dilates RGB from opaque/semi-opaque pixels into adjacent fully transparent pixels (alpha === 0) without changing alpha.
+ * Prevents dark or grey bilinear-filtering fringes when sprites are sampled as WebGL textures.
+ */
+export function dilateTransparentRgb(raster: Raster, passes = 3): Raster {
+  const { w, h } = raster;
+  const n = w * h;
+  const data = new Uint8ClampedArray(raster.data);
+  let has = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (data[i * 4 + 3] > 0) has[i] = 1;
+  for (let p = 0; p < passes; p++) {
+    const nextHas = new Uint8Array(has);
+    const nextData = new Uint8ClampedArray(data);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const i = y * w + x;
+        if (has[i]) continue;
+        let sr = 0, sg = 0, sb = 0, cnt = 0;
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+            const j = ny * w + nx;
+            if (has[j]) { sr += data[j * 4]; sg += data[j * 4 + 1]; sb += data[j * 4 + 2]; cnt++; }
+          }
+        }
+        if (cnt > 0) {
+          nextData[i * 4] = Math.round(sr / cnt);
+          nextData[i * 4 + 1] = Math.round(sg / cnt);
+          nextData[i * 4 + 2] = Math.round(sb / cnt);
+          nextHas[i] = 1;
+        }
+      }
+    }
+    data.set(nextData);
+    has = nextHas;
+  }
+  return { w, h, data };
+}
+
 /** The cut-out as a picture with alpha. */
-export function toRaster(w: number, h: number, c: Cutout): Raster {
+export function toRaster(w: number, h: number, c: Cutout, dilateRgb = 0): Raster {
   const out = makeRaster(w, h);
   for (let i = 0; i < w * h; i++) {
     out.data[i * 4] = c.fg[i * 3];
@@ -234,6 +326,6 @@ export function toRaster(w: number, h: number, c: Cutout): Raster {
     out.data[i * 4 + 2] = c.fg[i * 3 + 2];
     out.data[i * 4 + 3] = Math.round(c.alpha[i] * 255);
   }
-  return out;
+  return dilateRgb > 0 ? dilateTransparentRgb(out, dilateRgb) : out;
 }
 
