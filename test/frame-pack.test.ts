@@ -287,11 +287,11 @@ test("the Risa (dress) pack that ships with the app is complete, with a wave, a 
   assert.equal(core.length, names.length * 5 + 4, "rest, blink and three mouths per emotion, plus the four gesture pictures");
   const loop = Array.from({ length: 71 }, (_, n) => `activity-dancing-${n + 1}.webp`);
   assert.deepEqual(r.pack.activities, { dancing: { loop, talk: [] } }, "a 71-picture dancing loop (12 a second), no talking set");
-  assert.equal(r.pack.rig?.layers.length, 19, "19-layer 2.5D WebGL2 live rig");
-  assert.equal(rigFiles.length, 19);
+  assert.equal(r.pack.rig?.layers.length, 23, "23-layer 2.5D WebGL2 live rig (19 core + 4 gesture arm swaps)");
+  assert.equal(rigFiles.length, 23);
   assert.equal(r.pack.files.size, core.length + 71 + rigFiles.length);
   const info = packInfo(r.pack);
-  assert.equal(info.rig?.layers.length, 19);
+  assert.equal(info.rig?.layers.length, 23);
   assert.ok(info.rig?.layers.every((l) => l.url?.startsWith("/frames/risa-dress/rig-")));
   assert.match(r.pack.credit ?? "", /original character/);
   assert.match(r.pack.terms ?? "", /MIT/);

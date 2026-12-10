@@ -83,8 +83,8 @@ void main() {
     float yaw = uHeadPose.x;
     float pitch = uHeadPose.y;
     hp.x *= 1.0 - abs(yaw) * 0.06;
-    hp.x += yaw * (0.042 * uDepth + 0.012);
-    hp.y += pitch * (0.036 * uDepth + 0.010);
+    hp.x += yaw * (0.042 * uDepth + 0.004);
+    hp.y += pitch * (0.036 * uDepth + 0.004);
     p = uHeadPivot + hp;
   }
 
@@ -423,9 +423,6 @@ export function createRigAvatar(host, onError = (err) => console.error("rig avat
       mouthPhase = (mouthPhase + 1 + Math.floor(Math.random() * 2)) % 3;
       mouthTimer = now + 85 + Math.random() * 65;
     }
-    const activeMouth = talking
-      ? (mouthPhase === 1 ? "a" : mouthPhase === 2 ? "o" : "closed")
-      : preset.mouth;
 
     // Breathing & wind gust
     const breath = Math.sin(t * 1.9);
@@ -446,17 +443,30 @@ export function createRigAvatar(host, onError = (err) => console.error("rig avat
       l.swayY = Math.max(-0.03, Math.min(0.03, l.swayY + l.velY * dt));
     }
 
-    // Gesture animation (wave / cheer)
+    // Gesture animation (Live2D arm-swap layers when present, with smooth spring bounce; rigid-arm fallback otherwise)
     let armLRot = 0, armRRot = 0;
-    if (now < gestureUntil) {
+    const gestureActive = now < gestureUntil;
+    const isWaveSwap = gestureActive && gestureName === "wave" && layerById.has("arm_l_wave");
+    const isCheerSwap = gestureActive && gestureName === "cheer" && layerById.has("arms_cheer_low") && layerById.has("arms_cheer_high");
+    const gestureStep = gestureActive ? Math.floor(Math.max(0, now - gestureStart) / 260) % 2 : 0;
+    let waveRock = 0, cheerBounceY = 0;
+    if (gestureActive) {
       const gt = (now - gestureStart) * 0.001;
-      const env = Math.min(1, gt * 5) * Math.min(1, (gestureUntil - now) / 250);
-      if (gestureName === "wave") armRRot = (-0.55 + Math.sin(gt * 11) * 0.16) * env;
-      else if (gestureName === "cheer") {
+      const env = Math.min(1, gt * 6) * Math.min(1, (gestureUntil - now) / 220);
+      if (isWaveSwap) {
+        waveRock = Math.sin(gt * 12) * 0.045 * env;
+      } else if (isCheerSwap) {
+        cheerBounceY = -Math.abs(Math.sin(gt * 9)) * 0.014 * env;
+      } else if (gestureName === "wave") {
+        armRRot = (-0.55 + Math.sin(gt * 11) * 0.16) * env;
+      } else if (gestureName === "cheer") {
         armLRot = (0.45 + Math.sin(gt * 10) * 0.12) * env;
         armRRot = (-0.45 - Math.sin(gt * 10) * 0.12) * env;
       }
     }
+    const activeMouth = talking
+      ? (mouthPhase === 1 ? "a" : mouthPhase === 2 ? "o" : "closed")
+      : (isCheerSwap || isWaveSwap ? "a" : preset.mouth);
 
     // Aspect ratio fit
     const rigAspect = rig.width / rig.height;
@@ -490,7 +500,19 @@ export function createRigAvatar(host, onError = (err) => console.error("rig avat
     for (const l of layers) {
       // Visibility & alpha per layer
       let alpha = 1.0;
-      if (l.id === "eye_sclera" || l.id === "iris_l" || l.id === "iris_r" || l.id === "eyelashes_open") {
+      if (l.id === "arm_l") {
+        if (isWaveSwap || isCheerSwap) alpha = 0;
+      } else if (l.id === "arm_r") {
+        if (isCheerSwap) alpha = 0;
+      } else if (l.id === "arm_l_wave") {
+        alpha = isWaveSwap && (!layerById.has("arm_l_wave2") || gestureStep === 0) ? 1.0 : 0.0;
+      } else if (l.id === "arm_l_wave2") {
+        alpha = isWaveSwap && gestureStep === 1 ? 1.0 : 0.0;
+      } else if (l.id === "arms_cheer_low") {
+        alpha = isCheerSwap && gestureStep === 0 ? 1.0 : 0.0;
+      } else if (l.id === "arms_cheer_high") {
+        alpha = isCheerSwap && gestureStep === 1 ? 1.0 : 0.0;
+      } else if (l.id === "eye_sclera" || l.id === "iris_l" || l.id === "iris_r" || l.id === "eyelashes_open") {
         if (eyesClosed) alpha = 0;
       } else if (l.id === "eyelashes_happy") {
         alpha = preset.happyEyes ? 1.0 : 0.0;
@@ -505,24 +527,26 @@ export function createRigAvatar(host, onError = (err) => console.error("rig avat
       }
       if (alpha <= 0.001) continue;
 
-      let offX = 0, offY = 0, sx = 1, sy = 1, rot = 0;
+      let offX = 0, offY = cheerBounceY, sx = 1, sy = 1, rot = 0;
       if (l.id === "eye_sclera" || l.id === "eyelashes_open") {
         sy = openEyeScaleY;
       } else if (l.id === "iris_l" || l.id === "iris_r") {
         offX = cur.gazeX;
-        offY = cur.gazeY;
+        offY = cur.gazeY + cheerBounceY;
         sx = cur.irisScale;
         sy = cur.irisScale * Math.min(1, openEyeScaleY + 0.15);
       } else if (l.id === "brow_l") {
-        offY = cur.browY;
+        offY = cur.browY + cheerBounceY;
         rot = cur.browTiltL;
       } else if (l.id === "brow_r") {
-        offY = cur.browY;
+        offY = cur.browY + cheerBounceY;
         rot = cur.browTiltR;
       } else if (l.id === "arm_l") {
         rot = armLRot;
       } else if (l.id === "arm_r") {
         rot = armRRot;
+      } else if (l.id === "arm_l_wave" || l.id === "arm_l_wave2") {
+        rot = waveRock;
       }
 
       gl.uniform2f(uniforms.uPivot, l.pivot[0], l.pivot[1]);
