@@ -57,7 +57,12 @@ export function createStoryUI(hooks) {
   let catalog = [];
   /** @type {any | null} */
   let state = null;
-  let showPortrait = true;
+  /** The player bar at the bottom folded away (remembered), and the text hidden to see the picture (not remembered). */
+  let footerFolded = false;
+  try {
+    footerFolded = localStorage.getItem("storyFooterFolded") === "1";
+  } catch {}
+  let textHidden = false;
   let streamingText = "";
 
   const shell = el("story-shell");
@@ -405,6 +410,7 @@ export function createStoryUI(hooks) {
           inPicker = false;
           picker.hidden = true;
           stage.hidden = false;
+          setTextHidden(false);
           hooks.send({ type: "story-resume", storyId: item.id, slot: "auto" });
         });
         actions.appendChild(cont);
@@ -419,6 +425,7 @@ export function createStoryUI(hooks) {
         inPicker = false;
         picker.hidden = true;
         stage.hidden = false;
+        setTextHidden(false);
         hooks.send({ type: "story-start", storyId: item.id, protagonistName: nameInput.value.trim() || item.defaultProtagonistName });
       });
       actions.appendChild(startBtn);
@@ -557,6 +564,25 @@ export function createStoryUI(hooks) {
     }
   }
 
+  function applyFooter() {
+    protagWrap.classList.toggle("folded", footerFolded);
+    const button = el("story-toggle-footer");
+    button.textContent = footerFolded ? "▴" : "▾";
+    const label = footerFolded ? "Show the bar" : "Hide this bar";
+    button.setAttribute("aria-expanded", String(!footerFolded));
+    button.setAttribute("aria-label", label);
+    button.setAttribute("title", label);
+  }
+
+  /** @param {boolean} hidden */
+  function setTextHidden(hidden) {
+    textHidden = hidden;
+    stage.classList.toggle("text-hidden", hidden);
+    const button = el("story-toggle-text");
+    button.textContent = hidden ? "Show text" : "Hide text";
+    button.setAttribute("aria-pressed", String(hidden));
+  }
+
   function renderStage() {
     if (!state) return;
     hudEl.textContent = `${whenOf(state)} · ${state.timeOfDay} · ${state.locationName}`;
@@ -613,22 +639,18 @@ export function createStoryUI(hooks) {
       startSpriteAnimations();
     }
 
-    // Protagonist bust beside dialogue box (toggleable; uses clean silhouette placeholder when pack is not installed)
-    if (showPortrait) {
-      protagLabel.textContent = state.protagonistName;
-      if (state.protagonistImageUrl) {
-        protagImg.src = state.protagonistImageUrl;
-        protagImg.alt = state.protagonistName;
-        protagImg.hidden = false;
-        protagPlaceholder.hidden = true;
-      } else {
-        protagImg.hidden = true;
-        protagPlaceholder.hidden = false;
-      }
-      protagWrap.hidden = false;
+    // The player bar below the choices: portrait (a silhouette when the pack is not installed), name, and in the demo its note.
+    protagLabel.textContent = state.protagonistName;
+    if (state.protagonistImageUrl) {
+      protagImg.src = state.protagonistImageUrl;
+      protagImg.alt = state.protagonistName;
+      protagImg.hidden = false;
+      protagPlaceholder.hidden = true;
     } else {
-      protagWrap.hidden = true;
+      protagImg.hidden = true;
+      protagPlaceholder.hidden = false;
     }
+    protagWrap.hidden = false;
 
     // Scrollable story feed (typewriter reveal when a fresh story turn arrives)
     const turns = Array.isArray(state.turns) ? state.turns : [];
@@ -768,10 +790,18 @@ export function createStoryUI(hooks) {
     closeDrawers();
     statusDrawer.hidden = !next;
   });
-  el("story-toggle-portrait").addEventListener("click", () => {
-    showPortrait = !showPortrait;
-    el("story-toggle-portrait").setAttribute("aria-pressed", String(showPortrait));
-    renderStage();
+  applyFooter();
+  el("story-toggle-footer").addEventListener("click", () => {
+    footerFolded = !footerFolded;
+    try {
+      localStorage.setItem("storyFooterFolded", footerFolded ? "1" : "0");
+    } catch {}
+    applyFooter();
+  });
+  el("story-toggle-text").addEventListener("click", () => setTextHidden(!textHidden));
+  // With the text away, a tap anywhere on the picture brings it back.
+  stage.addEventListener("click", (event) => {
+    if (textHidden && event.target !== el("story-toggle-text")) setTextHidden(false);
   });
   el("story-slots-close").addEventListener("click", () => (slotsDrawer.hidden = true));
   el("story-status-close").addEventListener("click", () => (statusDrawer.hidden = true));

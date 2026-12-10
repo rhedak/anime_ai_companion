@@ -155,7 +155,6 @@
         <div class="story-bar-actions">
           <button id="story-open-picker" type="button" class="ghost">Stories</button>
           <button id="story-toggle-slots" type="button" class="ghost">Save / Load</button>
-          <button id="story-toggle-portrait" type="button" class="ghost" aria-pressed="true" title="Show or hide protagonist portrait">Portrait</button>
           <button id="story-toggle-status" type="button" class="ghost" title="Inspect affection, flags, and beat">Status</button>
         </div>
       </header>
@@ -175,6 +174,7 @@
         <div id="story-bg" class="story-bg"></div>
         <div id="story-cg" class="story-cg" hidden><img id="story-cg-img" alt=""></div>
         <div id="story-sprites" class="story-sprites"></div>
+        <button id="story-toggle-text" type="button" class="story-view-btn" aria-pressed="false" title="Hide the text to see the picture">Hide text</button>
 
         <div id="story-loading" class="story-loading" role="status" aria-live="polite" aria-busy="true" hidden>
           <div class="story-loading-card">
@@ -206,13 +206,16 @@
               <div id="story-protagonist-placeholder" class="story-protagonist-placeholder" hidden aria-hidden="true">
                 <svg viewBox="0 0 64 64" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="23" r="11"/><path d="M14 54c2-11 9-17 18-17s16 6 18 17"/></svg>
               </div>
-              <span id="story-protagonist-name" class="story-protagonist-name"></span>
+              <div class="story-protagonist-text">
+                <span id="story-protagonist-name" class="story-protagonist-name"></span>
+                <div id="story-demo-note" class="story-demo-note" hidden></div>
+              </div>
+              <button id="story-toggle-footer" type="button" class="story-footer-btn" aria-expanded="true" aria-label="Hide this bar" title="Hide this bar">▾</button>
             </div>
             <div class="story-dialogue">
               <div id="story-text" class="story-feed" role="log" aria-live="polite"></div>
               <div class="story-composer">
                 <div id="story-choices" class="story-choices" hidden></div>
-                <div id="story-demo-note" class="story-demo-note" hidden></div>
                 <form id="story-form" class="story-form">
                   <input id="story-input" type="text" placeholder="Type what you say or do…" autocomplete="off">
                   <button id="story-send" type="submit" class="primary">Send</button>
