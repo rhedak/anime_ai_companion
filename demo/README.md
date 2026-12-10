@@ -81,6 +81,10 @@ What is here, and how the pieces fit:
   (`packIntroFor`), not the drawn avatar's. If the fetch fails, the chat says why, she stays drawn, and the usual question follows (its Download is the retry). A pack
   chosen in the gallery or with `/frames` is still asked about first. A name nobody knows is ignored (she is drawn, as without the link), and the link wins over the
   pack she showed last time.
+- **A link can open a story:** `…/demo/?story=malfoid-year1` (`wantedStoryFromSearch`, `openFromLink` in `story-demo.js`). Following it is the visitor's yes: a story
+  on the packs site is fetched at once (again when the list has a newer version), behind a loading screen that names the host, and the page goes straight into Story
+  mode: at the first scene, or where the visitor left off (after an ending, at the start). A story that came with the demo opens with nothing fetched. The story's
+  notice, which the download card would have shown, is above its first scene. If it cannot be opened, the chat says why.
 - A picture pack: Looks… → Packs… offers **Risa in a dress** (`DEMO_PACKS` in `stage.mjs`; also `/frames risa-dress`, `/frames off`,
   or the "Try the picture pack" prompt). `stage.mjs` reads the pack with the app's own `readPack` and copies it to `frames/<name>/`, a
   thumbnail to `pack-thumb/<name>` (the page asks for that path) and the list the page needs to `packs.json`. The pictures load only when the

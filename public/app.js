@@ -1481,6 +1481,11 @@ function handle(msg) {
     case "story-error":
     case "story-remote":
     case "story-install-progress":
+      // `open` comes only from the demo's story link: go to Story mode, as the button would.
+      if (msg.type === "story-state" && msg.open) {
+        document.body.classList.add("in-story");
+        storyUI.enter();
+      }
       storyUI.handleMessage(msg);
       break;
     case "looks":

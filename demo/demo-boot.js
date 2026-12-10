@@ -8,6 +8,7 @@ import { createOllamaModel } from "./ollama.js";
 import { createModelSwitch } from "./model-switch.js";
 import { createModelDialog } from "./model-dialog.js";
 import { PACKS_SITE, remotePacksFrom, wantedFromSearch } from "./remote-packs.js";
+import { wantedStoryFromSearch } from "./story-demo.js";
 
 /** A phone-sized window: the page stacks her over the chat there, and the chat gets little height. */
 const phone = () => matchMedia("(max-width: 800px)").matches;
@@ -68,6 +69,8 @@ const remote = fetch(`${PACKS_SITE}index.json`, { signal: AbortSignal.timeout(80
   .catch(() => ({}));
 /** The pack or character the link names (`?pack=…`), or "". */
 const want = wantedFromSearch(location.search);
+/** The story the link names (`?story=…`), or "". */
+const wantStory = wantedStoryFromSearch(location.search);
 /** Fetches a picture so the browser has it before the pack is shown. */
 const preload = (url) =>
   new Promise((resolve, reject) => {
@@ -117,28 +120,29 @@ const modelDialog = createModelDialog({
   },
 });
 /**
- * While a link (`?pack=…`) is being followed, a loading screen covers her, so the drawn avatar does not flash up before the pack: "Loading…", then
- * the pack's name, how many of her first pictures have arrived, and the server it comes from. It goes when she is shown, or when the link turns out
- * to name a pack that is here, nothing known (she is drawn, as without the link), or a pack that could not be fetched (the chat says why).
+ * While a link is being followed, a loading screen covers what it will replace: "Loading…", then the name, how much has arrived when that is
+ * known, and the server it comes from.
+ * @param {Element | null} where what to cover, or null for no screen
+ * @param {(host: string) => string} from the line that says where it comes from
+ * @param {string} [kind] one more class for the screen
  */
-const linkLoading = (() => {
-  const stage = document.querySelector(".stage");
-  if (!want || !stage) return { update() {}, hide() {} };
+function loadingScreen(where, from, kind = "") {
+  if (!where) return { update() {}, hide() {} };
   const box = document.createElement("div");
-  box.className = "demo-link-loading";
+  box.className = `demo-link-loading ${kind}`.trim();
   box.setAttribute("role", "status");
   const title = Object.assign(document.createElement("p"), { className: "demo-link-title", textContent: "Loading…" });
   const bar = document.createElement("progress");
   const note = Object.assign(document.createElement("p"), { className: "demo-link-note", hidden: true });
   box.append(title, bar, note);
-  stage.append(box);
+  where.append(box);
   const hide = () => {
     if (!box.isConnected) return;
     box.classList.add("gone");
-    setTimeout(() => box.remove(), 400); // after the pack's first picture is on screen and the fade
+    setTimeout(() => box.remove(), 400); // after the first picture is on screen and the fade
   };
   return {
-    /** @param {{ phase: string, name: string, host?: string, received?: number, total?: number }} state */
+    /** @param {{ phase: string, name?: string, host?: string, received?: number, total?: number }} state */
     update(state) {
       if (state.phase !== "download") return hide();
       title.textContent = `Loading ${state.name}…`;
@@ -147,12 +151,17 @@ const linkLoading = (() => {
         bar.value = state.received ?? 0;
         bar.title = `${state.received ?? 0} of ${state.total} pictures`;
       }
-      note.textContent = `Her pictures come from ${state.host || "the packs site"}, which sees your IP address.`;
+      note.textContent = from(state.host || "the packs site");
       note.hidden = false;
     },
     hide,
   };
-})();
+}
+// `?pack=…` covers her, so the drawn avatar does not flash up before the pack. The screen goes when she is shown, or when the link turns out to
+// name a pack that is here, nothing known (she is drawn, as without the link), or a pack that could not be fetched (the chat says why).
+const linkLoading = loadingScreen(want ? document.querySelector(".stage") : null, (host) => `Her pictures come from ${host}, which sees your IP address.`);
+// `?story=…` covers the whole page, which becomes the story.
+const storyLoading = loadingScreen(wantStory ? document.body : null, (host) => `It comes from ${host}, which sees your IP address.`, "whole-page");
 
 /** @type {ReturnType<typeof createLocalSocket> | null} */
 let socket = null;
@@ -175,6 +184,8 @@ let loading = true;
     preload,
     want,
     onLinkPack: (state) => linkLoading.update(state),
+    wantStory,
+    onLinkStory: (state) => storyLoading.update(state),
     onPack: (name) => showChips(name !== null),
     model,
     restore: savedLook(),

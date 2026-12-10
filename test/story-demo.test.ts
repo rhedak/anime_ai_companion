@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 // @ts-expect-error: plain JavaScript with no types of its own
-import { createDemoStory } from "../demo/story-demo.js";
+import { createDemoStory, wantedStoryFromSearch } from "../demo/story-demo.js";
 import { normalizeStory } from "../src/story.ts";
 
 /** A small story in the shape `normalizeStory` gives, with conditions, its own text and labels, and a fixed protagonist. */
@@ -173,5 +173,99 @@ describe("the demo's stories to download", () => {
 
     await ctl.handle({ type: "story-install", storyId: "trial" });
     assert.equal(sent.findLast((m) => m.type === "story-install-progress").phase, "error", "a bundled story is never replaced");
+  });
+});
+
+describe("the demo's link to a story (?story=…)", () => {
+  const site = "https://packs.example/";
+  const far = {
+    format: 1,
+    id: "far",
+    title: "Far",
+    protagonist: { defaultName: "Harry", fixedName: true, pack: "" },
+    characters: [{ id: "dra", name: "Draconia", pack: "" }],
+    locations: { hall: { name: "Hall" } },
+    startBeat: "a",
+    beats: [
+      { id: "a", locationId: "hall", cast: [], summary: "Start.", branches: [{ intent: "Go on", nextBeat: "b" }] },
+      { id: "b", locationId: "hall", cast: [], summary: "Middle.", branches: [{ intent: "Finish", nextBeat: "z" }] },
+      { id: "z", locationId: "hall", cast: [], summary: "End.", ending: { id: "z", title: "The End" }, branches: [] },
+    ],
+  };
+  const listed = { format: 1, stories: [{ id: "far", title: "Far", version: "1", notice: "Fan work.", aiMade: true, sizes: { archiveBytes: 900 } }] };
+
+  function visit(files: Record<string, unknown>) {
+    const sent: any[] = [];
+    const fetched: string[] = [];
+    const progress: any[] = [];
+    const ctl = createDemoStory({
+      storySite: site,
+      fetchJson: async (url: string): Promise<unknown> => {
+        fetched.push(url);
+        if (!(url in files)) throw new Error("offline");
+        return files[url];
+      },
+      storiesPromise: Promise.resolve([story()]),
+      packsPromise: Promise.resolve({}),
+      out: (m: any) => sent.push(m),
+    });
+    const opened = () => sent.findLast((m) => m.type === "story-state" && m.open)?.state;
+    return { ctl, sent, fetched, progress, opened, open: (id: string) => ctl.openFromLink(id, (p: unknown) => progress.push(p)) };
+  }
+
+  it("reads only the shape of a story id from the address", () => {
+    assert.equal(wantedStoryFromSearch("?story=Malfoid-Year1"), "malfoid-year1");
+    assert.equal(wantedStoryFromSearch("?pack=x&story=far"), "far");
+    for (const bad of ["", "?story=", "?story=../x", "?story=a%20b", "?character=franzi"]) assert.equal(wantedStoryFromSearch(bad), "", bad);
+  });
+
+  it("downloads at once, goes straight in, and later continues where the visitor left off", async () => {
+    const stored = new Map<string, string>();
+    const before = globalThis.localStorage;
+    Object.defineProperty(globalThis, "localStorage", { configurable: true, value: { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) } });
+    try {
+      const files = { [`${site}stories.json`]: listed, [`${site}stories/far/story.json`]: far, [`${site}stories/far/files.json`]: ["story.json"] };
+      const first = visit(files);
+      assert.equal(await first.open("far"), null);
+      assert.deepEqual(first.progress, [{ phase: "download", name: "Far", host: "packs.example" }]);
+      assert.equal(first.opened().beatId, "a");
+      assert.equal(first.opened().protagonistName, "Harry");
+      assert.equal(first.opened().notice, "Fan work. Its pictures were made with an image model.", "the notice the download card would have shown");
+      await first.ctl.handle({ type: "story-choose", index: 0 });
+
+      const again = visit(files);
+      assert.equal(await again.open("far"), null);
+      assert.deepEqual(again.progress, [], "already here: nothing to download");
+      assert.equal(again.opened().beatId, "b", "continued, not restarted");
+
+      const offline = visit({});
+      assert.equal(await offline.open("far"), null, "the kept copy plays when the site cannot be reached");
+      assert.equal(offline.opened().beatId, "b");
+      await offline.ctl.handle({ type: "story-choose", index: 0 });
+
+      const after = visit(files);
+      await after.open("far");
+      assert.equal(after.opened().beatId, "a", "after an ending the link starts afresh");
+
+      const newer = visit({ ...files, [`${site}stories.json`]: { format: 1, stories: [{ ...listed.stories[0], version: "2" }] } });
+      await newer.open("far");
+      assert.equal(newer.progress.length, 1, "a newer version is fetched");
+    } finally {
+      Object.defineProperty(globalThis, "localStorage", { configurable: true, value: before });
+    }
+  });
+
+  it("starts a story that came with the demo without fetching anything, and says why when there is nothing to open", async () => {
+    const here = visit({});
+    assert.equal(await here.open("trial"), null);
+    assert.deepEqual(here.fetched, []);
+    assert.equal(here.opened().beatId, "a");
+
+    const unknown = visit({ [`${site}stories.json`]: listed });
+    assert.match((await unknown.open("nobody"))!, /no story called "nobody"/);
+    assert.equal(unknown.opened(), undefined);
+
+    const down = visit({});
+    assert.match((await down.open("far"))!, /could not be downloaded from packs\.example/);
   });
 });

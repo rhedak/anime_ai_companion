@@ -30,6 +30,8 @@ replaced. `COMPANION_STORY_INDEX` points at another list, or `off` turns it off.
 
 The browser demo has the same list. It keeps a downloaded story in your browser and shows its pictures from the packs site as you play.
 
+A link can also open a story in the browser demo, for example `demo/?story=malfoid-year1`. Following the link downloads the story, if you do not have it yet, and drops you straight into it.
+
 ## Your own story
 
 A story is a folder `data/stories/<name>/` with a `story.json` in it. The easiest start is a copy of

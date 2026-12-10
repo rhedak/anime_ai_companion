@@ -592,6 +592,7 @@ body.in-story main > .panel { display: none; }
 .story-choice-btn:hover, .story-choice-btn:focus-visible { background: rgba(232, 176, 92, 0.18); border-color: var(--story-accent); outline: none; }
 .story-demo-note { font-size: 12px; color: var(--muted); line-height: 1.45; }
 .story-demo-note a { color: var(--story-accent); }
+.story-notice { margin: 0 0 10px; font-size: 12px; color: var(--muted); line-height: 1.45; }
 
 /* Widescreen desktop: matches Chat mode's split (left full-height character stage, right scrollable story panel). */
 @media (min-width: 900px) {

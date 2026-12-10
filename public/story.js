@@ -261,6 +261,14 @@ export function createStoryUI(hooks) {
     let lastBodyEl = null;
     let lastFullText = "";
 
+    // A downloaded story's notice in the demo, above its first scene: in the scrolling text, so it takes no room from the choices.
+    if (state?.notice) {
+      const notice = document.createElement("p");
+      notice.className = "story-notice";
+      notice.textContent = state.notice;
+      textEl.appendChild(notice);
+    }
+
     for (let i = 0; i < turns.length; i++) {
       const turn = turns[i];
       const sceneKey = `${whenOf(turn)} · ${turn.timeOfDay} · ${turn.locationName}`;
@@ -861,6 +869,10 @@ export function createStoryUI(hooks) {
         const wasBusy = Boolean(state?.busy);
         const streamed = streamingText;
         state = msg.state;
+        if (msg.open) {
+          inPicker = false; // a link goes to the scene, not the list
+          picker.hidden = true;
+        }
         if (!state?.busy) {
           // The scene text was already shown as it streamed in: render this turn whole instead of typing it out a second time
           // after the scene/background change.

@@ -219,6 +219,18 @@ export function remoteStoryAssets(base, files) {
   return out;
 }
 
+/**
+ * The story a link asks for: `?story=<id>`. Anything that is not the shape of a story id is ignored.
+ * @param {string} search `location.search`
+ */
+export function wantedStoryFromSearch(search) {
+  let value = "";
+  try {
+    value = (new URLSearchParams(search).get("story") ?? "").trim().toLowerCase();
+  } catch {}
+  return STORY_ID.test(value) ? value : "";
+}
+
 function cleanName(raw, fallback = "Ren") {
   const s = String(raw || "").replace(/\s+/g, " ").trim();
   return /^[\p{L}\p{N} .'’_-]{1,24}$/u.test(s) && /[\p{L}\p{N}]/u.test(s) ? s : fallback;
@@ -262,20 +274,25 @@ export function createDemoStory({
   let packs = {};
   /** @type {{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null; protagonists?: Record<string, string>; sprites?: Record<string, Record<string, Record<string, string>>> }} */
   let storyAssets = { backgrounds: {}, endings: {}, protagonist: null };
-  let ready = false;
+  /** @type {Promise<void> | null} */
+  let loaded = null;
   let activeManifest = null;
   let state = null;
   /** The bundled stories' ids: a downloaded story never replaces one. */
   let bundledIds = new Set();
   /** Downloaded stories' picture addresses, by story id. */
-  /** @type {Record<string, { urls: Record<string, string> }>} */
+  /** @type {Record<string, { urls: Record<string, string>, notice: string }>} */
   const remoteUrls = {};
   /** The last list from the site, by id. */
   /** @type {Record<string, any>} */
   let remoteEntries = {};
 
-  async function ensureLoaded() {
-    if (ready) return;
+  /** Once, however many ask at the same time (a link opens a story while the page asks for the list). */
+  function ensureLoaded() {
+    return (loaded ??= load());
+  }
+
+  async function load() {
     [manifests, packs, storyAssets] = await Promise.all([storiesPromise, packsPromise, storyAssetsPromise]);
     manifests = [...manifests];
     storyAssets = { ...storyAssets, backgrounds: { ...storyAssets.backgrounds }, endings: { ...storyAssets.endings }, protagonists: { ...storyAssets.protagonists }, sprites: { ...storyAssets.sprites } };
@@ -283,13 +300,12 @@ export function createDemoStory({
     // Stories downloaded on an earlier visit: kept in this browser, their pictures still on the site.
     for (const id of readLocal(REMOTE_KEY) || []) {
       const kept = typeof id === "string" && STORY_ID.test(id) ? readLocal(`${REMOTE_KEY}:${id}`) : null;
-      if (kept?.manifest?.id === id) addRemote(kept.manifest, kept.base, kept.files);
+      if (kept?.manifest?.id === id) addRemote(kept.manifest, kept.base, kept.files, kept.notice);
     }
-    ready = true;
   }
 
   /** Puts a downloaded story among the playable ones, with its pictures on the site. */
-  function addRemote(manifest, base, files) {
+  function addRemote(manifest, base, files, notice = "") {
     if (bundledIds.has(manifest.id)) return;
     const assets = remoteStoryAssets(base, files);
     manifests = [...manifests.filter((m) => m.id !== manifest.id), manifest];
@@ -298,7 +314,7 @@ export function createDemoStory({
     storyAssets.sprites[manifest.id] = assets.sprites;
     if (assets.protagonist) storyAssets.protagonists[manifest.id] = assets.protagonist;
     else delete storyAssets.protagonists[manifest.id];
-    remoteUrls[manifest.id] = { urls: assets.urls };
+    remoteUrls[manifest.id] = { urls: assets.urls, notice: oneLine(notice, 500) };
   }
 
   /** A picture of a story: its own address on the site for a downloaded story, the staged file for a bundled one. */
@@ -351,9 +367,10 @@ export function createDemoStory({
     if (!manifest || manifest.id !== id || !Array.isArray(manifest.beats) || !manifest.beats.length || !manifest.protagonist || !Array.isArray(manifest.characters)) {
       throw new Error("The story on the site could not be read.");
     }
-    addRemote(manifest, base, files);
+    const notice = [entry.notice, entry.aiMade ? "Its pictures were made with an image model." : ""].filter(Boolean).join(" ");
+    addRemote(manifest, base, files, notice);
     const ids = (readLocal(REMOTE_KEY) || []).filter((x) => x !== id);
-    writeLocal(`${REMOTE_KEY}:${id}`, { version: entry.version, manifest, base, files });
+    writeLocal(`${REMOTE_KEY}:${id}`, { version: entry.version, manifest, base, files, notice });
     writeLocal(REMOTE_KEY, [...ids, id]);
   }
 
@@ -514,6 +531,8 @@ export function createDemoStory({
       choices,
       demoMode: true,
       demoDownloadUrl: DOWNLOAD_URL,
+      // A downloaded story's own notice: a link goes straight in, past the card that shows it, so the story's text starts with it.
+      notice: remoteUrls[activeManifest.id]?.notice ?? "",
     };
   }
 
@@ -588,7 +607,72 @@ export function createDemoStory({
     return next;
   }
 
+  /** A new game of a story, from its first beat. */
+  function startStory(m, name) {
+    activeManifest = m;
+    const affection = {};
+    for (const c of m.characters) affection[c.id] = 0;
+    const base = {
+      storyId: m.id,
+      protagonistName: m.protagonist.fixedName === true ? cleanName(m.protagonist.defaultName) : cleanName(name, m.protagonist.defaultName),
+      beatId: m.startBeat,
+      day: 1,
+      timeOfDay: "Morning",
+      locationId: "",
+      locationName: "",
+      cast: [],
+      speaker: "narrator",
+      speakerName: "Narrator",
+      emotion: "neutral",
+      affection,
+      flags: [],
+      ending: null,
+      turns: [],
+      updatedAt: Date.now(),
+    };
+    state = enterBeat(m, base, m.startBeat);
+  }
+
+  function resumeStory(m, saved) {
+    activeManifest = m;
+    state = saved;
+    writeLocal(storageKey(m.id, "auto"), state);
+  }
+
+  /**
+   * What a link (`?story=<id>`) does. Following it is the visitor's yes: a story on the packs site is fetched at once (again when the site has a
+   * newer version), and they are put straight into it, where they left off or, after an ending or the first time, at the start.
+   * @param {string} id
+   * @param {(state: { phase: "download", name: string, host: string }) => void} [onProgress] called when something has to be fetched
+   * @returns {Promise<string | null>} null, or why it could not be opened
+   */
+  async function openFromLink(id, onProgress = () => {}) {
+    await ensureLoaded();
+    let problem = "";
+    if (!bundledIds.has(id)) {
+      try {
+        const entry = (await remoteList()).find((e) => e.id === id);
+        if (entry && (!entry.installed || entry.update)) {
+          onProgress({ phase: "download", name: entry.title, host: entry.host });
+          await installRemote(id);
+        }
+      } catch (err) {
+        // A copy from an earlier visit is still played.
+        problem = `The story in the link could not be downloaded from ${new URL(storySite).hostname}: ${err instanceof Error ? err.message : "unknown error"}`;
+      }
+    }
+    const m = manifests.find((x) => x.id === id);
+    if (!m) return problem || `There is no story called "${id}" for this link to open.`;
+    const saved = readLocal(storageKey(id, "auto"));
+    if (saved && !saved.ending) resumeStory(m, saved);
+    else startStory(m);
+    out({ type: "story-state", state: toClientState(), open: true });
+    emitCatalog();
+    return null;
+  }
+
   return {
+    openFromLink,
     async handle(msg) {
       if (!msg || typeof msg.type !== "string" || !msg.type.startsWith("story-")) return false;
       await ensureLoaded();
@@ -629,28 +713,7 @@ export function createDemoStory({
           out({ type: "story-error", message: `Story "${msg.storyId}" is not available in the demo.` });
           return true;
         }
-        activeManifest = m;
-        const affection = {};
-        for (const c of m.characters) affection[c.id] = 0;
-        const base = {
-          storyId: m.id,
-          protagonistName: m.protagonist.fixedName === true ? cleanName(m.protagonist.defaultName) : cleanName(msg.protagonistName, m.protagonist.defaultName),
-          beatId: m.startBeat,
-          day: 1,
-          timeOfDay: "Morning",
-          locationId: "",
-          locationName: "",
-          cast: [],
-          speaker: "narrator",
-          speakerName: "Narrator",
-          emotion: "neutral",
-          affection,
-          flags: [],
-          ending: null,
-          turns: [],
-          updatedAt: Date.now(),
-        };
-        state = enterBeat(m, base, m.startBeat);
+        startStory(m, msg.protagonistName);
         emitState();
         emitCatalog();
         return true;
@@ -664,9 +727,7 @@ export function createDemoStory({
           out({ type: "story-error", message: "That saved game could not be found." });
           return true;
         }
-        activeManifest = m;
-        state = saved;
-        writeLocal(storageKey(m.id, "auto"), state);
+        resumeStory(m, saved);
         emitState();
         return true;
       }
