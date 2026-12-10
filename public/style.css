@@ -599,6 +599,9 @@ body.in-story main > .panel { display: none; }
 .story-choices[hidden] { display: none; }
 .story-choice-btn { text-align: left; padding: 9px 13px; border-radius: var(--radius-md); border: 1px solid var(--story-line); background: rgba(232, 176, 92, 0.08); color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.4; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; }
 .story-choice-btn:hover, .story-choice-btn:focus-visible { background: rgba(232, 176, 92, 0.18); border-color: var(--story-accent); outline: none; }
+.story-next { padding: 10px 13px; border-radius: var(--radius-md); border: 1px solid var(--story-accent); background: rgba(232, 176, 92, 0.16); color: #ffe6bd; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.story-next[hidden] { display: none; }
+.story-composer.reading .story-choices { display: none; }
 .story-demo-note { font-size: 12px; color: var(--muted); line-height: 1.45; }
 .story-demo-note a { color: var(--story-accent); }
 .story-notice { margin: 0 0 10px; font-size: 12px; color: var(--muted); line-height: 1.45; }
@@ -613,14 +616,14 @@ body.in-story main > .panel { display: none; }
   .story-side { position: absolute; inset: 0; width: auto; background: transparent; border-top: none; backdrop-filter: none; }
   .story-side > .story-banner { margin-top: 44px; }
   /* The top of the picture stays clear of text, so a face shows above it. */
-  .story-feed { margin-top: 26dvh; mask-image: linear-gradient(to bottom, transparent 0, #000 36px); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 36px); }
+  .story-feed { margin-top: 26dvh; padding-top: 36px; mask-image: linear-gradient(to bottom, transparent 0, #000 36px); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 36px); }
   .story-feed .story-entry-body, .story-feed .story-entry-speaker, .story-feed .story-notice {
     text-shadow: -1px -1px 1px #000, 1px -1px 1px #000, -1px 1px 1px #000, 1px 1px 1px #000, 0 0 4px #000, 0 0 10px rgba(0, 0, 0, 0.8);
   }
   .story-entry-body em, .story-notice { color: #e4dff0; }
   .story-entry.player, .story-scene-divider { background: rgba(25, 22, 36, 0.8); }
   .story-composer { background: transparent; border-top: none; }
-  .story-choice-btn, .story-form input { background: rgba(22, 19, 33, 0.82); }
+  .story-choice-btn, .story-form input, .story-next { background: rgba(22, 19, 33, 0.82); }
   .story-protagonist { background: rgba(18, 15, 27, 0.82); }
 }
 /* A phone held upright: one slim row on top (the buttons in a menu), and the characters framed closer, from the head down.
@@ -645,7 +648,7 @@ body.in-story main > .panel { display: none; }
 @media (max-width: 899px) and (orientation: landscape) and (max-height: 520px) {
   .story-stage:not(.text-hidden) .story-sprites, .story-stage:not(.text-hidden) .story-cg { right: 66%; }
   .story-side { left: 34%; }
-  .story-feed { margin-top: 0; padding-top: 8px; gap: 8px; }
+  .story-feed { margin-top: 0; padding-top: 8px; gap: 8px; mask-image: none; -webkit-mask-image: none; }
   .story-composer { padding: 6px 10px; gap: 5px; }
   .story-choices { gap: 5px; }
   .story-choice-btn { padding: 6px 11px; }

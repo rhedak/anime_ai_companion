@@ -91,6 +91,7 @@ export function createStoryUI(hooks) {
   const sendBtn = /** @type {HTMLButtonElement} */ (el("story-send"));
   const stopBtn = /** @type {HTMLButtonElement} */ (el("story-stop"));
   const choicesEl = el("story-choices");
+  const nextBtn = el("story-next");
   const demoNoteEl = el("story-demo-note");
   const slotsDrawer = el("story-slots-drawer");
   const slotsList = el("story-slots-list");
@@ -256,15 +257,143 @@ export function createStoryUI(hooks) {
     loadingLabel.textContent = who && who !== "Narrator" ? `${who} is writing…` : "Writing scene…";
   }
 
+  /**
+   * A passage longer than the text area is read a screen at a time: it starts at its first line and waits for Next (or a tap).
+   * `start` is the turn it begins at, `pageTop` where the shown page begins in the text, `done` once its end has been shown.
+   * @type {{ storyId: string; key: string; count: number; start: number; live: boolean; done: boolean; pageTop: number | null; nextTop: number | null } | null}
+   */
+  let reader = null;
+  /** @type {HTMLElement | null} */
+  let readerStartEl = null;
+  /** @type {{ body: HTMLElement; text: string } | null} */
+  let toType = null;
+  let readerWidth = 0;
+  /** When Next last turned a page: the choices appear where it was, so a second tap right after must not pick one. */
+  let pagedAt = 0;
+
+  /** The top and bottom of every line of text, measured down the whole feed. */
+  function textLines() {
+    const base = textEl.getBoundingClientRect().top - textEl.scrollTop;
+    const walker = document.createTreeWalker(textEl, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    const lines = [];
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) lines.push({ top: rect.top - base, bottom: rect.bottom - base });
+    }
+    return lines.sort((a, b) => a.top - b.top);
+  }
+
+  /** Shows the page the reader is on. The choices wait until the passage's end fits on screen with them. */
+  function layoutReader() {
+    const composer = choicesEl.parentElement;
+    composer?.classList.remove("reading");
+    nextBtn.hidden = true;
+    textEl.style.clipPath = "";
+    if (textHidden || !textEl.clientHeight) return;
+    if (!reader || reader.done) {
+      textEl.scrollTop = textEl.scrollHeight;
+      return;
+    }
+    readerWidth = textEl.clientWidth;
+    const pad = parseFloat(getComputedStyle(textEl).paddingTop) || 0;
+    if (reader.pageTop === null) {
+      const base = textEl.getBoundingClientRect().top - textEl.scrollTop;
+      reader.pageTop = reader.start > 0 && readerStartEl ? readerStartEl.getBoundingClientRect().top - base : 0;
+    }
+    const from = Math.max(0, reader.pageTop - pad);
+    if (textEl.scrollHeight - from <= textEl.clientHeight + 2) {
+      if (!reader.live) reader.done = true;
+      textEl.scrollTop = textEl.scrollHeight;
+      return;
+    }
+    composer?.classList.add("reading");
+    nextBtn.hidden = false; // before measuring: the button takes room from the text
+    textEl.scrollTop = from;
+    const limit = textEl.scrollTop + textEl.clientHeight;
+    const cut = textLines().find((line) => line.bottom > limit - 1);
+    if (cut && cut.top - pad > textEl.scrollTop + 1) {
+      // The line the screen would cut in half is left for the next page.
+      reader.nextTop = cut.top;
+      textEl.style.clipPath = `inset(0 0 ${Math.max(0, limit - cut.top)}px 0)`;
+    } else {
+      reader.nextTop = cut ? textEl.scrollTop + textEl.clientHeight : null;
+    }
+    if (reader.live && reader.nextTop === null) nextBtn.hidden = true;
+  }
+
+  function finishTyping() {
+    if (!isTyping || !toType) return;
+    stopTypewriter();
+    renderVnText(toType.body, toType.text);
+  }
+
+  function nextPage() {
+    finishTyping();
+    pagedAt = Date.now();
+    if (!reader) return;
+    if (reader.nextTop === null) reader.done = !reader.live;
+    else reader.pageTop = reader.nextTop;
+    layoutReader();
+  }
+
+  /** Next, or a tap on the text: fills a page that is still typing, and turns one that is full. */
+  function advance() {
+    if (isTyping) {
+      const typedTo = textLines().at(-1)?.bottom ?? 0;
+      if (nextBtn.hidden || reader?.nextTop == null || typedTo <= reader.nextTop) return finishTyping();
+    }
+    if (!nextBtn.hidden) nextPage();
+  }
+
+  /** The newest scene text types itself out, in the room it will take, so the page does not move under the reader. */
+  function typeOut() {
+    if (!toType) return;
+    const { body, text } = toType;
+    if (body.offsetHeight) body.style.minHeight = `${body.offsetHeight}px`;
+    renderVnText(body, "");
+    let pos = 0;
+    isTyping = true;
+    typeTimer = window.setInterval(() => {
+      pos = Math.min(text.length, pos + 3);
+      const shown = text.slice(0, pos);
+      renderVnText(body, pos < text.length ? closeOpenMarks(shown) : shown);
+      if (pos >= text.length) stopTypewriter();
+    }, 22);
+  }
+
+  /** Which passage is being read, from what this render of the feed holds. */
+  function followPassage(turns, liveDelta, animateLatest) {
+    const count = turns.length;
+    const last = turns[count - 1];
+    const storyId = String(state?.storyId || "");
+    const live = Boolean(state?.busy && liveDelta);
+    const key = live ? `live:${count}` : animateLatest ? `turn:${count}:${last.timestamp}` : "";
+    if (key) {
+      if (reader?.storyId === storyId && reader.key === key) return;
+      // It begins with what the player chose or said, when that is what led to it.
+      let start = live ? count : count - 1;
+      if (turns[start - 1]?.role === "player") start -= 1;
+      reader = { storyId, key, count, start, live, done: false, pageTop: null, nextTop: null };
+    } else if (reader?.live && !state?.busy && reader.storyId === storyId && count === reader.count + 1) {
+      // The text that was streaming in is now a turn: the reader stays on the page they are on.
+      reader.live = false;
+      reader.count = count;
+      reader.key = `turn:${count}:${last.timestamp}`;
+    } else if (reader && (reader.storyId !== storyId || reader.count !== count)) {
+      reader = null;
+    }
+  }
+
   function renderStoryFeed(liveDelta = "", animateLatest = false) {
     stopTypewriter();
+    toType = null;
+    readerStartEl = null;
     syncLoading();
     textEl.replaceChildren();
     const turns = Array.isArray(state?.turns) ? state.turns : [];
     let lastScene = "";
-    /** @type {HTMLElement | null} */
-    let lastBodyEl = null;
-    let lastFullText = "";
+    followPassage(turns, liveDelta, animateLatest);
 
     // A downloaded story's notice in the demo, above its first scene: in the scrolling text, so it takes no room from the choices.
     if (state?.notice) {
@@ -277,11 +406,14 @@ export function createStoryUI(hooks) {
     for (let i = 0; i < turns.length; i++) {
       const turn = turns[i];
       const sceneKey = `${whenOf(turn)} · ${turn.timeOfDay} · ${turn.locationName}`;
+      /** @type {HTMLElement | null} */
+      let divider = null;
       if (sceneKey !== lastScene) {
         const div = document.createElement("div");
         div.className = "story-scene-divider";
         div.textContent = sceneKey;
         textEl.appendChild(div);
+        divider = div;
         lastScene = sceneKey;
       }
       const entry = document.createElement("div");
@@ -291,16 +423,11 @@ export function createStoryUI(hooks) {
       who.textContent = turn.speakerName || (turn.role === "player" ? state.protagonistName : "Narrator");
       const body = document.createElement("div");
       body.className = "story-entry-body";
-      const isLatestStory = animateLatest && i === turns.length - 1 && turn.role === "story" && !state?.busy;
-      if (isLatestStory) {
-        lastBodyEl = body;
-        lastFullText = turn.text;
-        renderVnText(body, "");
-      } else {
-        renderVnText(body, turn.text);
-      }
+      renderVnText(body, turn.text);
+      if (animateLatest && i === turns.length - 1 && turn.role === "story" && !state?.busy) toType = { body, text: turn.text };
       entry.append(who, body);
       textEl.appendChild(entry);
+      if (i === reader?.start) readerStartEl = divider || entry;
     }
     if (state?.busy && liveDelta) {
       const entry = document.createElement("div");
@@ -313,31 +440,7 @@ export function createStoryUI(hooks) {
       renderVnText(body, closeOpenMarks(liveDelta));
       entry.append(who, body);
       textEl.appendChild(entry);
-    }
-    textEl.scrollTop = textEl.scrollHeight;
-
-    // Smooth typewriter reveal for newly arrived story turns (click feed to finish immediately)
-    if (lastBodyEl && lastFullText) {
-      let pos = 0;
-      const step = 3;
-      isTyping = true;
-      const finishNow = () => {
-        if (!isTyping) return;
-        stopTypewriter();
-        renderVnText(lastBodyEl, lastFullText);
-        textEl.scrollTop = textEl.scrollHeight;
-      };
-      textEl.addEventListener("click", finishNow, { once: true });
-      typeTimer = window.setInterval(() => {
-        pos = Math.min(lastFullText.length, pos + step);
-        const shown = lastFullText.slice(0, pos);
-        renderVnText(lastBodyEl, pos < lastFullText.length ? closeOpenMarks(shown) : shown);
-        textEl.scrollTop = textEl.scrollHeight;
-        if (pos >= lastFullText.length) {
-          stopTypewriter();
-          textEl.removeEventListener("click", finishNow);
-        }
-      }, 22);
+      if (reader && reader.start >= turns.length) readerStartEl = entry;
     }
   }
 
@@ -627,6 +730,7 @@ export function createStoryUI(hooks) {
     const button = el("story-toggle-text");
     button.textContent = hidden ? "Show text" : "Hide text";
     button.setAttribute("aria-pressed", String(hidden));
+    if (!hidden) layoutReader();
   }
 
   function renderStage() {
@@ -718,6 +822,7 @@ export function createStoryUI(hooks) {
         btn.className = "story-choice-btn";
         btn.textContent = ch.label;
         btn.addEventListener("click", () => {
+          if (Date.now() - pagedAt < 450) return;
           showError("");
           hooks.send({ type: "story-choose", index: ch.index });
         });
@@ -755,6 +860,10 @@ export function createStoryUI(hooks) {
 
     // Far divergence -> suggest Work mode
     handoffBanner.hidden = !state.suggestWorkMode;
+
+    // Last, when the choices and banners have their room: which page of the text is shown.
+    layoutReader();
+    typeOut();
 
     // Save/Load slots drawer
     slotsList.replaceChildren();
@@ -849,6 +958,35 @@ export function createStoryUI(hooks) {
       localStorage.setItem("storyFooterFolded", footerFolded ? "1" : "0");
     } catch {}
     applyFooter();
+    layoutReader();
+  });
+  nextBtn.addEventListener("click", advance);
+  // A tap on the text does what a visual novel does: finishes the line being typed, then turns the page.
+  textEl.addEventListener("click", (event) => {
+    if (/** @type {HTMLElement} */ (event.target).closest("a, button") || window.getSelection()?.toString()) return;
+    advance();
+  });
+  // Scrolling by hand takes over: nothing stays cut off, and reaching the end brings the choices.
+  let byHand = false;
+  for (const type of ["wheel", "touchmove"]) {
+    textEl.addEventListener(type, () => {
+      byHand = true;
+      textEl.style.clipPath = "";
+    }, { passive: true });
+  }
+  textEl.addEventListener("scroll", () => {
+    if (!byHand || !reader || reader.done || reader.live || nextBtn.hidden) return;
+    if (textEl.scrollTop + textEl.clientHeight < textEl.scrollHeight - 4) return;
+    byHand = false;
+    reader.done = true;
+    layoutReader();
+  });
+  nextBtn.addEventListener("pointerdown", () => (byHand = false));
+  window.addEventListener("resize", () => {
+    if (!active || inPicker) return;
+    // Another width means other line breaks, so the passage is read from its start again.
+    if (reader && !reader.done && textEl.clientWidth !== readerWidth) reader.pageTop = null;
+    layoutReader();
   });
   el("story-toggle-text").addEventListener("click", () => setTextHidden(!textHidden));
   // With the text away, a tap anywhere on the picture brings it back.
@@ -977,7 +1115,10 @@ export function createStoryUI(hooks) {
       }
       if (msg.type === "story-delta") {
         streamingText = String(msg.text || "");
-        if (active && state && !inPicker) renderStoryFeed(streamingText);
+        if (active && state && !inPicker) {
+          renderStoryFeed(streamingText);
+          layoutReader();
+        }
         return true;
       }
       if (msg.type === "story-error") {

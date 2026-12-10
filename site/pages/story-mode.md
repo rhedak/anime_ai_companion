@@ -12,6 +12,7 @@ does. How good the writing is depends on the model.
 - The game saves itself after every scene, and **Save / Load** has three slots of your own. Saves are in `data/story-saves/`.
 - **Stop** drops the scene being written.
 - **Status** shows where you are in the story, and `/story status` says the same in chat.
+- A scene longer than the screen is read a page at a time: **Next**, or a tap on the text, turns the page, and the choices come at the end.
 - **Hide text** puts the writing away so you can look at the picture; tap the picture to bring it back. The bar with your portrait folds away with its arrow. On a phone the picture fills the screen and the writing lies over it, the characters are shown closer while the text is up, and **Stories**, **Save / Load** and **Status** are behind the ☰ button.
 - If you keep leaving the story behind, she offers to switch to Work mode and write a new one with you.
 
