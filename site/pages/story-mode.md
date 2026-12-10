@@ -44,6 +44,9 @@ file's `id` must be the same: lower-case letters, digits, `-` and `_`.
 The file needs `"format": 1`, the `id`, a `title` and at least one beat. A beat is a scene: where and when it is, who is there, what should
 happen, and the `branches` that lead on. A beat with an `ending` closes the story. A file that cannot be read is left out of the list.
 
+Write what happens in a beat in its `direction`, and where it stops for the player. The brain is given it when it writes the scene, and again
+when it answers what the player does there.
+
 ### Choices
 
 Each branch is a choice: what the player does (`intent`), the beat it leads to (`nextBeat`), and what it is worth (`affection`, a number per

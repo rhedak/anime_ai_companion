@@ -546,7 +546,7 @@ export function createInitialStoryState(manifest: StoryManifest, protagonistName
   };
 }
 
-/** Strips `[story ...]` tags (and any trailing incomplete `[story ...` while streaming) and extracts the last tag update. */
+/** Strips `[story ...]` tags (and any trailing incomplete one, down to its `[`, while streaming) and extracts the last tag update. */
 export function parseStoryOutput(raw: string): { text: string; update: StoryTagUpdate } {
   const update: StoryTagUpdate = { affection: {}, flags: [], improv: false, diverge: false };
   const stripped = raw
@@ -589,7 +589,7 @@ export function parseStoryOutput(raw: string): { text: string; update: StoryTagU
       }
       return "";
     })
-    .replace(/\[story(?:\s[^\]]*)?$/i, "")
+    .replace(/\[(?:s(?:t(?:o(?:r(?:y(?:\s[^\]]*)?)?)?)?)?)?$/i, "")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 
@@ -763,11 +763,11 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
     `- Avoid AI writing tells: no negative parallelism ("not X, but Y", "it wasn't X, it was Y"), no participle significance-closers ("...underscoring how far they'd come"), no vague clichés ("something shifted", "everything changed"), no overuse of em dashes, and avoid filler words like delve, tapestry, palpable, poignant, bittersweet, pivotal.`,
     `- Show emotion through small concrete actions and pauses rather than naming the feeling.`,
     ``,
-    `## Hidden State Tag Protocol (REQUIRED at the very end of every reply)`,
-    `End every single reply with ONE hidden tag on its own final line (never mention the tag in prose):`,
+    `## Hidden State Tag Protocol (REQUIRED as the first line of every reply)`,
+    `Begin every single reply with ONE hidden tag on its own first line, before any prose (never mention the tag in prose). Decide what the player's action does, write that in the tag, then write the scene that follows from it:`,
     `[story choice=<n> beat=<beatId> speaker=<${speakers}> emotion=<neutral|happy|shy|surprised|sad|angry|thinking> ${affectionKeys}flag=<optional_flag> improv=<true|false>${manifest.workModeHandoff ? " diverge=<true|false>" : ""}]`,
     `- Only include keys that apply (e.g. \`${exampleTag}\`).`,
-    `- If the player's free-text input maps to one of the open choices the turn context lists, write its number as \`choice=<n>\` and its \`beat=<nextBeat>\`; the story applies that choice's ${manifest.affectionLabel.toLowerCase()} and flags itself. A beat that is not an open choice is not reached, whatever the tag says. When advancing to a new beat, narrate the arrival into that new location/scene in the same reply so the stage sprites and location header match the text on screen.`,
+    `- If the player's free-text input maps to one of the open choices the turn context lists, write its number as \`choice=<n>\` and its \`beat=<nextBeat>\`; the story applies that choice's ${manifest.affectionLabel.toLowerCase()} and flags itself. A beat that is not an open choice is not reached, whatever the tag says. When advancing to a new beat, answer what the player did and then, in the same reply, write the new scene from its direction (the turn context gives it) as far as that direction says to go, so the stage sprites and location header match the text on screen.`,
     `- If the player goes off-script, improvise in character for up to ${manifest.maxImprovTurns} turns with \`improv=true\` (keeping the current beat ID, or setting \`bg=none\` if they go somewhere unmapped), then steer naturally back to the next time-of-day anchor.`,
     manifest.workModeHandoff
       ? `- If the player persistently rejects the main scenario or pushes far off-rail, set \`diverge=true\` and gently mention in a brief out-of-character closing note that they can switch to **Work mode** to design their own custom scenario in \`data/stories/\`.`
@@ -789,6 +789,18 @@ export function buildStoryTurnContext(manifest: StoryManifest, state: StorySaveS
     ? [`Endings open at any time (only when the player really does this):`, ...anytime.map((e) => `  - ${e.when} -> beat=${e.beat}`)]
     : [];
 
+  // A move is narrated in the reply that makes it, so the brain needs the next scene's direction now: by the following turn it is written.
+  const reachable = new Set([...(beat.ending ? [] : open.map((br) => br.nextBeat)), ...anytime.map((e) => e.beat)]);
+  reachable.delete(beat.id);
+  const nextScenes = isOpening
+    ? []
+    : manifest.beats
+        .filter((b) => reachable.has(b.id) && b.direction)
+        .map((b) => `  - beat=${b.id} (${whenLabel(b)} · ${b.timeOfDay} · ${manifest.locations[b.locationId]?.name ?? b.locationId}): ${b.direction}`);
+  const nextLines = nextScenes.length
+    ? [`Directions of the scenes you may move to (use only the one the player's action leads to; say nothing from the others):`, ...nextScenes]
+    : [];
+
   const affLine = Object.entries(state.affection)
     .map(([k, v]) => `${k}:${v}`)
     .join(", ");
@@ -806,13 +818,16 @@ export function buildStoryTurnContext(manifest: StoryManifest, state: StorySaveS
   return [
     `[Story Director Context — do not repeat verbatim]`,
     `Current Beat: ${beat.id} (${whenLabel(beat)} · ${beat.timeOfDay} · ${state.locationName})`,
-    `Scene Direction: ${beat.direction}`,
+    isOpening ? `Scene Direction: ${beat.direction}` : `Direction of this scene (it is already on screen; do not write it again): ${beat.direction}`,
     `${manifest.affectionLabel}: ${affLine} | Flags: ${flagsLine} | Improv turns on this beat: ${state.improvTurns}/${manifest.maxImprovTurns}${manifest.workModeHandoff ? ` | Divergence: ${state.divergenceScore}/${manifest.divergenceThreshold}` : ""}`,
     `Open choices from this beat:`,
     branches,
     ...anytimeLines,
+    ...nextLines,
     isOpening ? `Begin the story now at "${beat.id}" with a vivid, grounded opening scene and wait for ${state.protagonistName}'s response.` : "",
     recent,
+    // Last, because it is the line a small model still has in mind when it starts writing.
+    "Begin your reply with the [story ...] tag on its own line, then the scene.",
   ]
     .filter(Boolean)
     .join("\n");

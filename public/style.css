@@ -672,9 +672,15 @@ body.in-story main > .panel { display: none; }
 /* Widescreen desktop: matches Chat mode's split (left full-height character stage, right scrollable story panel). */
 @media (min-width: 900px) {
   .story-stage { flex-direction: row; align-items: stretch; }
-  .story-sprites { flex: 1 1 58%; height: 100%; max-height: none; padding: 12px 2% 0; gap: 2%; }
-  .story-sprite img { max-width: 28vw; max-height: 96%; height: auto; }
+  /* min-width: 0 lets the stage give way: without it, three figures pushed the writing off screen. */
+  .story-sprites { flex: 1 1 58%; min-width: 0; height: 100%; max-height: none; padding: 12px 2% 0; gap: 2%; }
+  .story-sprite { min-width: 0; }
+  .story-sprite img { min-width: 0; max-width: 28vw; max-height: 96%; height: auto; }
   .story-sprite:only-child img { max-width: 52vw; max-height: 98%; height: auto; }
+  /* Three or more keep their height: each gets an equal share, and only the empty margins of their pictures overlap. */
+  .story-sprites:not([data-count="1"], [data-count="2"]) { gap: 0; }
+  .story-sprites:not([data-count="1"], [data-count="2"]) .story-sprite { flex: 1 1 0; }
+  .story-sprites:not([data-count="1"], [data-count="2"]) img { flex: none; height: 96%; max-width: 40vw; }
   .story-side { width: clamp(380px, 40vw, 540px); flex: none; height: 100%; border-top: none; border-left: 1px solid var(--story-line); }
 }
 

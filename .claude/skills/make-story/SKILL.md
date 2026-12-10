@@ -22,7 +22,9 @@ The format and the engine are documented: `site/pages/story-mode.md` ("Your own 
    with the open decisions marked. One book or year at a time; a small main path that works, more choices later.
 2. Write `story.json`. To play in the demo without a brain every beat needs a `script` and every choice a `label`.
    Use `variants` when a past choice changes the whole scene, and `also` for a line or two added by it (`"before": true`
-   puts it first). Say what the brain should remember in the beat's `direction`: the app ignores `script`.
+   puts it first). Say what the brain should remember in the beat's `direction`: the app ignores `script`. The brain gets a beat's
+   `direction` in the reply that opens the scene and again in the reply that answers the player there, so write both
+   what happens and where it stops.
 3. Check every path:
 
    ```bash

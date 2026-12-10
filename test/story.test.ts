@@ -65,6 +65,10 @@ describe("story engine", () => {
       // Streaming partial tag is stripped cleanly
       const partial = parseStoryOutput("*Autumn air fills the plaza.*\nRisa smiles.\n[story beat=day1_cam");
       assert.equal(partial.text, "*Autumn air fills the plaza.*\nRisa smiles.");
+      // The tag comes first in a reply, so a stream shows none of it, however little of it has arrived.
+      for (const start of ["[", "[st", "[story", "[story choice=1 bea"]) assert.equal(parseStoryOutput(start).text, "", start);
+      assert.equal(parseStoryOutput("[story choice=1 beat=day1_campus]\n*Leaves drift.*").text, "*Leaves drift.*");
+      assert.match(buildStorySystemPrompt(loaded.manifest, state), /first line of every reply/);
 
       // Full tag advances beat and clamps out-of-range affection
       const parsed = parseStoryOutput(
@@ -413,6 +417,29 @@ describe("stories with conditions, anytime endings and their own sprites", () =>
     assert.equal(applyStoryUpdate(m, cold, tag("choice=1")).beatId, "chase");
     // A choice number that does not match the beat named with it is not a move.
     assert.equal(applyStoryUpdate(m, cold, tag("choice=1 beat=race")).beatId, "lesson");
+  });
+
+  it("gives the brain the direction of every scene the next reply may open", () => {
+    const m = manifest();
+    for (const b of m.beats) b.direction = `Direction of ${b.id}.`;
+    const state = createInitialStoryState(m);
+    // The opening writes only its own scene.
+    const opening = buildStoryTurnContext(m, state, true);
+    assert.match(opening, /Direction of meet\./);
+    assert.match(opening, /Begin your reply with the \[story \.\.\.\] tag[^\n]*$/);
+    assert.doesNotMatch(opening, /Direction of lesson\./);
+
+    // After that, the reply that moves on is the one that writes the new scene, so its direction has to be there already.
+    const ctx = buildStoryTurnContext(m, state, false);
+    assert.match(ctx, /already on screen.*Direction of meet\./);
+    assert.match(ctx, /beat=lesson \(.*\): Direction of lesson\./);
+    assert.match(ctx, /beat=bad_end \(.*\): Direction of bad_end\./);
+    assert.doesNotMatch(ctx, /Direction of race\./, "not reachable from here");
+    assert.equal(ctx.match(/Direction of lesson\./g)?.length, 1, "two choices lead there; it is given once");
+
+    // A closed choice does not give its scene away.
+    const cold = applyStoryUpdate(m, state, tag("choice=2 beat=lesson"));
+    assert.doesNotMatch(buildStoryTurnContext(m, cold, false), /Direction of race\./);
   });
 
   it("refuses jumps and flags that would open a condition, and ends only through an ending beat", () => {
