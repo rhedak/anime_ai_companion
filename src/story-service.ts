@@ -16,6 +16,8 @@ import {
   resolveStoryBgPath,
   resolveStoryEndingPath,
   resolveStoryProtagonistPath,
+  resolveStorySpritePath,
+  whenLabel,
   writeSaveFile,
   type StoryCatalogItem,
   type StoryEmotion,
@@ -60,6 +62,8 @@ export interface StoryClientState {
   protagonistImageUrl: string | null;
   beatId: string;
   day: number;
+  /** "Day N", or the story's own label for this beat's time. */
+  when: string;
   timeOfDay: string;
   locationName: string;
   bgUrl: string | null;
@@ -69,11 +73,14 @@ export interface StoryClientState {
   speakerName: string;
   emotion: StoryEmotion;
   affection: Record<string, number>;
+  affectionLabel: string;
   flags: string[];
   improvTurns: number;
   maxImprovTurns: number;
   divergenceScore: number;
   divergenceThreshold: number;
+  /** False when the story keeps the Work mode suggestion away (then divergence is not shown). */
+  workModeHandoff: boolean;
   suggestWorkMode: boolean;
   ending: { id: string; title: string } | null;
   endingImageUrl: string | null;
@@ -99,14 +106,12 @@ function resolvePackFrameUrl(pack: string, emotion: StoryEmotion, userPacksDir: 
   return null;
 }
 
-function resolvePackAnimationUrls(pack: string, emotion: StoryEmotion, userPacksDir: string, bundledPacksDir: string): {
-  imageUrl: string | null;
-  blinkUrl: string | null;
-  talkUrls: string[];
-  altUrl: string | null;
-} {
+type SpriteUrls = { imageUrl: string | null; blinkUrl: string | null; talkUrls: string[]; altUrl: string | null };
+const NO_SPRITE: SpriteUrls = { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null };
+
+function resolvePackAnimationUrls(pack: string, emotion: StoryEmotion, userPacksDir: string, bundledPacksDir: string): SpriteUrls {
   const imageUrl = resolvePackFrameUrl(pack, emotion, userPacksDir, bundledPacksDir);
-  if (!imageUrl || !VALID_PACK.test(pack)) return { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null };
+  if (!imageUrl || !VALID_PACK.test(pack)) return NO_SPRITE;
   let dir: string | null = null;
   for (const root of [userPacksDir, bundledPacksDir]) {
     const candidate = path.join(root, pack);
@@ -116,9 +121,18 @@ function resolvePackAnimationUrls(pack: string, emotion: StoryEmotion, userPacks
     }
   }
   if (!dir) return { imageUrl, blinkUrl: null, talkUrls: [], altUrl: null };
-  const has = (stem: string) => fs.existsSync(path.join(dir!, `${stem}.webp`));
-  const urlOf = (stem: string) => `/pack-frame/${encodeURIComponent(pack)}/${encodeURIComponent(stem)}/full`;
+  return animationUrls(
+    emotion,
+    (stem) => fs.existsSync(path.join(dir!, `${stem}.webp`)),
+    (stem) => `/pack-frame/${encodeURIComponent(pack)}/${encodeURIComponent(stem)}/full`,
+  );
+}
+
+/** The pictures of one sprite, whichever folder they come from: the emotion (or neutral), its blink, its talking set and a glance. */
+function animationUrls(emotion: StoryEmotion, has: (stem: string) => boolean, urlOf: (stem: string) => string): SpriteUrls {
+  if (!has(emotion) && !has("neutral")) return NO_SPRITE;
   const baseStem = has(emotion) ? emotion : "neutral";
+  const imageUrl = urlOf(baseStem);
   const blinkUrl = has(`${baseStem}-blink`) ? urlOf(`${baseStem}-blink`) : has("neutral-blink") ? urlOf("neutral-blink") : null;
   const talkUrls: string[] = [];
   for (const n of [1, 2, 3]) {
@@ -164,9 +178,13 @@ export function createStoryService(deps: StoryServiceDeps) {
     const cast: StorySpriteView[] = state.cast.map((m) => {
       const char = manifest!.characters.find((c) => c.id === m.id);
       const pack = char?.pack ?? "";
-      const anim = pack
-        ? resolvePackAnimationUrls(pack, m.emotion, deps.userPacksDir, deps.bundledPacksDir)
-        : { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null };
+      // The story's own sprites first; a picture pack only for a character the story has none for.
+      const own = animationUrls(
+        m.emotion,
+        (stem) => resolveStorySpritePath(manifest!.id, m.id, stem, deps.bundledStoriesDir, deps.userStoriesDir) !== null,
+        (stem) => `/story-sprite/${encodeURIComponent(manifest!.id)}/${encodeURIComponent(m.id)}/${encodeURIComponent(stem)}`,
+      );
+      const anim = own.imageUrl ? own : pack ? resolvePackAnimationUrls(pack, m.emotion, deps.userPacksDir, deps.bundledPacksDir) : NO_SPRITE;
       return {
         id: m.id,
         name: char?.name ?? m.id,
@@ -176,11 +194,9 @@ export function createStoryService(deps: StoryServiceDeps) {
         ...anim,
       };
     });
-    const protagonistImageUrl =
-      resolvePackFrameUrl(manifest.protagonist.pack, "neutral", deps.userPacksDir, deps.bundledPacksDir) ||
-      (resolveStoryProtagonistPath(manifest.id, deps.bundledStoriesDir, deps.userStoriesDir)
-        ? `/story-protagonist/${encodeURIComponent(manifest.id)}`
-        : null);
+    const protagonistImageUrl = resolveStoryProtagonistPath(manifest.id, deps.bundledStoriesDir, deps.userStoriesDir)
+      ? `/story-protagonist/${encodeURIComponent(manifest.id)}`
+      : resolvePackFrameUrl(manifest.protagonist.pack, "neutral", deps.userPacksDir, deps.bundledPacksDir);
     const endingImageUrl =
       state.ending && resolveStoryEndingPath(manifest.id, state.ending.id, deps.bundledStoriesDir, deps.userStoriesDir)
         ? `/story-ending/${encodeURIComponent(manifest.id)}/${encodeURIComponent(state.ending.id)}`
@@ -195,6 +211,7 @@ export function createStoryService(deps: StoryServiceDeps) {
       protagonistImageUrl,
       beatId: state.beatId,
       day: state.day,
+      when: whenLabel(state),
       timeOfDay: state.timeOfDay,
       locationName: state.locationName,
       bgUrl,
@@ -204,11 +221,13 @@ export function createStoryService(deps: StoryServiceDeps) {
       speakerName: state.speakerName,
       emotion: state.emotion,
       affection: { ...state.affection },
+      affectionLabel: manifest.affectionLabel,
       flags: [...state.flags],
       improvTurns: state.improvTurns,
       maxImprovTurns: manifest.maxImprovTurns,
       divergenceScore: state.divergenceScore,
       divergenceThreshold: manifest.divergenceThreshold,
+      workModeHandoff: manifest.workModeHandoff,
       suggestWorkMode: state.suggestWorkMode,
       ending: state.ending,
       endingImageUrl,
@@ -248,6 +267,7 @@ export function createStoryService(deps: StoryServiceDeps) {
             text,
             beatId: state.beatId,
             day: state.day,
+            when: whenLabel(state),
             timeOfDay: state.timeOfDay,
             locationName: state.locationName,
             timestamp: Date.now(),
@@ -338,6 +358,7 @@ export function createStoryService(deps: StoryServiceDeps) {
       text: trimmed,
       beatId: state.beatId,
       day: state.day,
+      when: whenLabel(state),
       timeOfDay: state.timeOfDay,
       locationName: state.locationName,
       timestamp: Date.now(),
@@ -386,7 +407,7 @@ export function createStoryService(deps: StoryServiceDeps) {
       .map(([k, v]) => `${k}: ${v}`)
       .join(", ");
     const flags = state.flags.length ? state.flags.join(", ") : "none";
-    return `${manifest.title} — Day ${state.day} · ${state.timeOfDay} · ${state.locationName} (beat: ${state.beatId}). Protagonist: ${state.protagonistName}. Affection: ${aff}. Flags: ${flags}. Improv: ${state.improvTurns}/${manifest.maxImprovTurns}, Divergence: ${state.divergenceScore}/${manifest.divergenceThreshold}.`;
+    return `${manifest.title} — ${whenLabel(state)} · ${state.timeOfDay} · ${state.locationName} (beat: ${state.beatId}). Protagonist: ${state.protagonistName}. ${manifest.affectionLabel}: ${aff}. Flags: ${flags}. Improv: ${state.improvTurns}/${manifest.maxImprovTurns}${manifest.workModeHandoff ? `, Divergence: ${state.divergenceScore}/${manifest.divergenceThreshold}` : ""}.`;
   }
 
   function close(): void {
@@ -407,6 +428,8 @@ export function createStoryService(deps: StoryServiceDeps) {
     resolveBg: (storyId: string, bgId: string) => resolveStoryBgPath(storyId, bgId, deps.bundledStoriesDir, deps.userStoriesDir),
     resolveProtagonist: (storyId: string) => resolveStoryProtagonistPath(storyId, deps.bundledStoriesDir, deps.userStoriesDir),
     resolveEnding: (storyId: string, endingId: string) => resolveStoryEndingPath(storyId, endingId, deps.bundledStoriesDir, deps.userStoriesDir),
+    resolveSprite: (storyId: string, charId: string, stem: string) =>
+      resolveStorySpritePath(storyId, charId, stem, deps.bundledStoriesDir, deps.userStoriesDir),
     close,
   };
 }

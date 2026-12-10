@@ -25,6 +25,39 @@ file's `id` must be the same: lower-case letters, digits, `-` and `_`.
 The file needs `"format": 1`, the `id`, a `title` and at least one beat. A beat is a scene: where and when it is, who is there, what should
 happen, and the `branches` that lead on. A beat with an `ending` closes the story. A file that cannot be read is left out of the list.
 
+### Choices
+
+Each branch is a choice: what the player does (`intent`), the beat it leads to (`nextBeat`), and what it is worth (`affection`, a number per
+character, and `setFlags`). The story applies those itself when the brain takes that choice; the brain can only move to a beat that is an open
+choice of the current one.
+
+A choice can have a condition, `requires`, and is open only while it holds:
+
+```json
+{ "intent": "Call up to her and make it a race", "nextBeat": "seeker",
+  "requires": { "flags": ["train_door_open"], "minAffection": { "draconia": 2 } }, "setFlags": ["flying_race"] }
+```
+
+`flags` must all be set, `notFlags` none of them, `anyFlags` at least one; `minAffection` and `maxAffection` compare each character's number.
+Two choices with the same intent and opposite conditions let the story, not the player, decide how a scene goes. A flag that a condition tests
+is set only by a choice (or by the brain, if the story lists it under `flags`).
+
+`anytimeEndings` are endings the brain may go to from any beat, each with a sentence saying when (`{ "beat": "bad_expelled", "when": "Harry
+keeps sneaking out after being warned" }`); the beat must have an `ending`.
+
+### Other settings
+
+| Setting | What it does |
+| --- | --- |
+| `when` on a beat | What the page shows instead of "Day N" (`"31 July 1991"`) |
+| `protagonist.fixedName` | `true`: the player plays this named character and cannot rename them |
+| `medium` | What the brain is told it narrates (default: an interactive Japanese visual novel) |
+| `rules` | A list of sentences added to the brain's instructions (tone, ages, what to keep to) |
+| `affectionLabel` | What the per-character number is called on the page (Trust, Friendship) |
+| `workModeHandoff` | `false`: she never suggests writing a new story in Work mode |
+
+### Pictures
+
 Pictures are optional, and go in the same folder:
 
 | Picture | File |
@@ -32,6 +65,9 @@ Pictures are optional, and go in the same folder:
 | A scene's background | `backgrounds/<id>.webp`, the `bg` of a location |
 | An ending's illustration | `endings/<id>.webp`, the `id` of an ending |
 | You | `protagonist.webp` |
+| A character | `sprites/<character id>/<emotion>.webp` |
 
-`.png` and `.jpg` work too. A character is drawn with the [picture pack](../../docs/frame-packs.md) named in its `pack` line, and shown by name when you
-do not have that pack.
+`.png` and `.jpg` work too. A character's sprites are named after the emotions (`neutral`, `happy`, `shy`, `surprised`, `sad`, `angry`,
+`thinking`), and `neutral` alone is enough: a missing emotion shows `neutral`. `neutral-blink` and `neutral-talk1` to `-talk3` make her blink and
+talk. A character with no sprites of the story's own is drawn with the [picture pack](../../docs/frame-packs.md) named in its `pack` line, and
+shown by name when you do not have that pack. Sprites in the story's folder are only the story's: they never show up among the companion's looks.

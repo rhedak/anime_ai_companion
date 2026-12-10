@@ -9,6 +9,12 @@ import { closeOpenMarks } from "./narration.js";
 const el = (id) => /** @type {HTMLElement} */ (document.getElementById(id));
 
 /**
+ * "Day N", or the story's own label for that time (a date, a term). Saves and the demo from before the label existed have only `day`.
+ * @param {{ when?: string; day?: number }} item
+ */
+const whenOf = (item) => item?.when || `Day ${item?.day ?? 1}`;
+
+/**
  * Renders VN text safely: `**bold**` becomes `<strong>`, `*narration*` becomes italic `<em>`; everything else is plain text.
  * @param {HTMLElement} container
  * @param {string} raw
@@ -254,7 +260,7 @@ export function createStoryUI(hooks) {
 
     for (let i = 0; i < turns.length; i++) {
       const turn = turns[i];
-      const sceneKey = `Day ${turn.day} · ${turn.timeOfDay} · ${turn.locationName}`;
+      const sceneKey = `${whenOf(turn)} · ${turn.timeOfDay} · ${turn.locationName}`;
       if (sceneKey !== lastScene) {
         const div = document.createElement("div");
         div.className = "story-scene-divider";
@@ -369,6 +375,10 @@ export function createStoryUI(hooks) {
       nameInput.value = item.autoSaveSummary?.protagonistName || item.defaultProtagonistName || "Ren";
       nameInput.placeholder = item.defaultProtagonistName || "Ren";
       nameRow.appendChild(nameInput);
+      // A story can play a named character (its protagonist has a fixed name): then there is nothing to type.
+      if (item.fixedProtagonistName) {
+        nameRow.textContent = `You play ${item.defaultProtagonistName}.`;
+      }
       card.appendChild(nameRow);
 
       const actions = document.createElement("div");
@@ -378,7 +388,7 @@ export function createStoryUI(hooks) {
         const cont = document.createElement("button");
         cont.type = "button";
         cont.className = "primary";
-        cont.textContent = `Continue (Day ${item.autoSaveSummary.day} · ${item.autoSaveSummary.timeOfDay})`;
+        cont.textContent = `Continue (${whenOf(item.autoSaveSummary)} · ${item.autoSaveSummary.timeOfDay})`;
         cont.addEventListener("click", () => {
           showError("");
           inPicker = false;
@@ -409,7 +419,7 @@ export function createStoryUI(hooks) {
 
   function renderStage() {
     if (!state) return;
-    hudEl.textContent = `Day ${state.day} · ${state.timeOfDay} · ${state.locationName}`;
+    hudEl.textContent = `${whenOf(state)} · ${state.timeOfDay} · ${state.locationName}`;
     syncLoading();
 
     // Background (real image -> location placeholder gradient -> transparent default on bg=none)
@@ -547,7 +557,7 @@ export function createStoryUI(hooks) {
       const info = document.createElement("div");
       info.className = "story-slot-info";
       info.textContent = existing
-        ? `${existing.label}: ${existing.protagonistName} · Day ${existing.day} ${existing.timeOfDay} (${existing.locationName})`
+        ? `${existing.label}: ${existing.protagonistName} · ${whenOf(existing)} ${existing.timeOfDay} (${existing.locationName})`
         : `${slotId.replace("slot-", "Slot ")}: empty`;
       const btns = document.createElement("div");
       btns.className = "story-slot-btns";
@@ -590,11 +600,12 @@ export function createStoryUI(hooks) {
     const flags = (state.flags || []).length ? state.flags.join(", ") : "(none)";
     statusBody.textContent =
       `Story: ${state.title} (${state.storyId})\n` +
-      `Beat: ${state.beatId}  |  Day ${state.day} · ${state.timeOfDay} · ${state.locationName}\n` +
+      `Beat: ${state.beatId}  |  ${whenOf(state)} · ${state.timeOfDay} · ${state.locationName}\n` +
       `Protagonist: ${state.protagonistName}\n` +
-      `Affection: ${affPairs || "(none)"}\n` +
+      `${state.affectionLabel || "Affection"}: ${affPairs || "(none)"}\n` +
       `Flags: ${flags}\n` +
-      `Improv turns on beat: ${state.improvTurns}/${state.maxImprovTurns}  |  Divergence: ${state.divergenceScore}/${state.divergenceThreshold}`;
+      `Improv turns on beat: ${state.improvTurns}/${state.maxImprovTurns}` +
+      (state.workModeHandoff === false ? "" : `  |  Divergence: ${state.divergenceScore}/${state.divergenceThreshold}`);
   }
 
   // Wire buttons

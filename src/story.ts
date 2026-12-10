@@ -24,16 +24,38 @@ export interface StoryCastMember {
   emotion: StoryEmotion;
 }
 
+/**
+ * When a choice or an anytime ending is open. Everything listed must hold: every flag in `flags`, none in `notFlags`, at least one of
+ * `anyFlags`, and each character's affection at least `minAffection` (and at most `maxAffection`).
+ */
+export interface StoryCondition {
+  flags?: string[];
+  notFlags?: string[];
+  anyFlags?: string[];
+  minAffection?: Record<string, number>;
+  maxAffection?: Record<string, number>;
+}
+
 export interface StoryBranch {
   intent: string;
   nextBeat: string;
   affection?: Record<string, number>;
   setFlags?: string[];
+  requires?: StoryCondition;
+}
+
+/** An ending the story can reach from any beat, when the player does what `when` describes. */
+export interface StoryAnytimeEnding {
+  beat: string;
+  when: string;
+  requires?: StoryCondition;
 }
 
 export interface StoryBeat {
   id: string;
   day: number;
+  /** What the page shows instead of "Day N" (a date, a term, a chapter). */
+  when?: string;
   timeOfDay: string;
   locationId: string;
   cast: StoryCastMember[];
@@ -49,6 +71,14 @@ export interface StoryManifest {
   title: string;
   subtitle?: string;
   blurb: string;
+  /** How the brain is told what it is narrating ("an interactive Japanese visual novel" unless the story says otherwise). */
+  medium: string;
+  /** The story's own rules for the brain (tone, ages, what to keep to), added to its prompt as they are. */
+  rules: string[];
+  /** What the page calls the per-character value (affection, trust, friendship). */
+  affectionLabel: string;
+  /** False keeps the "design your own in Work mode" suggestion away from this story. */
+  workModeHandoff: boolean;
   setting: {
     town: string;
     university: string;
@@ -58,6 +88,8 @@ export interface StoryManifest {
   };
   protagonist: {
     defaultName: string;
+    /** The player cannot rename the protagonist. */
+    fixedName: boolean;
     pack: string;
     age: number;
     bio: string;
@@ -68,6 +100,9 @@ export interface StoryManifest {
   startBeat: string;
   maxImprovTurns: number;
   divergenceThreshold: number;
+  /** Flags the brain may set by itself, besides the ones a choice sets. */
+  flags: string[];
+  anytimeEndings: StoryAnytimeEnding[];
   beats: StoryBeat[];
 }
 
@@ -79,6 +114,8 @@ export interface StoryTurnEntry {
   text: string;
   beatId: string;
   day: number;
+  /** Missing in saves from before it existed: then the page says "Day N". */
+  when?: string;
   timeOfDay: string;
   locationName: string;
   timestamp: number;
@@ -89,6 +126,7 @@ export interface StorySaveState {
   protagonistName: string;
   beatId: string;
   day: number;
+  when?: string;
   timeOfDay: string;
   locationId: string;
   locationName: string;
@@ -112,6 +150,7 @@ export interface StorySaveSlotSummary {
   label: string;
   protagonistName: string;
   day: number;
+  when: string;
   timeOfDay: string;
   locationName: string;
   beatId: string;
@@ -125,6 +164,7 @@ export interface StoryCatalogItem {
   subtitle?: string;
   blurb: string;
   defaultProtagonistName: string;
+  fixedProtagonistName: boolean;
   protagonistPack: string;
   characters: Array<{ id: string; name: string; pack: string; role: string }>;
   source: "bundled" | "user";
@@ -136,6 +176,8 @@ export interface StoryCatalogItem {
 
 export interface StoryTagUpdate {
   beat?: string;
+  /** 1-based number of the open choice the brain followed (`choice=2`). */
+  choice?: number;
   speaker?: string;
   emotion?: StoryEmotion;
   bg?: string | null;
@@ -157,12 +199,65 @@ export function cleanProtagonistName(raw: unknown, fallback = "Ren"): string {
 }
 
 /** Keys the `[story …]` tag uses itself, so no character can have one as an id. */
-const RESERVED_IDS = new Set(["beat", "speaker", "emotion", "bg", "improv", "diverge", "ending", "flag", "flags", "narrator", "protagonist"]);
+const RESERVED_IDS = new Set(["beat", "choice", "speaker", "emotion", "bg", "improv", "diverge", "ending", "flag", "flags", "narrator", "protagonist"]);
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const str = (v: unknown, fallback = ""): string => (typeof v === "string" ? v : fallback);
 const num = (v: unknown, fallback: number): number => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
 const records = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? v.filter(isRecord) : []);
+const flagList = (v: unknown): string[] =>
+  Array.isArray(v) ? [...new Set(v.filter((f): f is string => typeof f === "string").map((f) => f.trim().toLowerCase()).filter((f) => SAFE_ID.test(f)))] : [];
+/** Numbers per character id, each kept within -limit..limit. */
+const numbers = (v: unknown, limit: number): Record<string, number> | undefined => {
+  if (!isRecord(v)) return undefined;
+  const out: Record<string, number> = {};
+  for (const [k, n] of Object.entries(v)) {
+    if (SAFE_ID.test(k) && typeof n === "number" && Number.isFinite(n)) out[k] = Math.max(-limit, Math.min(limit, Math.round(n)));
+  }
+  return out;
+};
+
+function normalizeCondition(v: unknown): StoryCondition | undefined {
+  if (!isRecord(v)) return undefined;
+  const cond: StoryCondition = {};
+  for (const key of ["flags", "notFlags", "anyFlags"] as const) {
+    const list = flagList(v[key]);
+    if (list.length) cond[key] = list;
+  }
+  for (const key of ["minAffection", "maxAffection"] as const) {
+    const values = numbers(v[key], 1000);
+    if (values && Object.keys(values).length) cond[key] = values;
+  }
+  return Object.keys(cond).length ? cond : undefined;
+}
+
+/** Whether a choice's or an anytime ending's condition holds now. No condition always holds. */
+export function conditionHolds(cond: StoryCondition | undefined, state: Pick<StorySaveState, "flags" | "affection">): boolean {
+  if (!cond) return true;
+  const has = (f: string) => state.flags.includes(f);
+  if (cond.flags && !cond.flags.every(has)) return false;
+  if (cond.notFlags && cond.notFlags.some(has)) return false;
+  if (cond.anyFlags && !cond.anyFlags.some(has)) return false;
+  for (const [id, min] of Object.entries(cond.minAffection ?? {})) if ((state.affection[id] ?? 0) < min) return false;
+  for (const [id, max] of Object.entries(cond.maxAffection ?? {})) if ((state.affection[id] ?? 0) > max) return false;
+  return true;
+}
+
+/** The choices of a beat that are open now, in the order the story lists them (the brain's `choice=N` counts these). */
+export function openBranches(beat: StoryBeat, state: Pick<StorySaveState, "flags" | "affection">): StoryBranch[] {
+  return beat.branches.filter((br) => conditionHolds(br.requires, state));
+}
+
+/** The anytime endings that are open now (never from an ending beat). */
+export function openAnytimeEndings(manifest: StoryManifest, beat: StoryBeat, state: Pick<StorySaveState, "flags" | "affection">): StoryAnytimeEnding[] {
+  if (beat.ending) return [];
+  return manifest.anytimeEndings.filter((e) => e.beat !== beat.id && conditionHolds(e.requires, state));
+}
+
+/** What the page shows for a beat's time: its own label, or "Day N". */
+export function whenLabel(item: { when?: string; day: number }): string {
+  return item.when || `Day ${item.day}`;
+}
 
 /**
  * A story.json is written by hand or by an agent, so nothing in it is taken on trust: what is optional gets a default, entries that make no
@@ -193,6 +288,7 @@ export function normalizeStory(raw: unknown, id: string): StoryManifest | null {
     .map((b) => ({
       id: str(b.id),
       day: num(b.day, 1),
+      when: str(b.when).trim().slice(0, 40) || undefined,
       timeOfDay: str(b.timeOfDay) || "Daytime",
       locationId: str(b.locationId) || "Somewhere",
       cast: records(b.cast)
@@ -210,19 +306,27 @@ export function normalizeStory(raw: unknown, id: string): StoryManifest | null {
         .map((br) => ({
           intent: str(br.intent),
           nextBeat: str(br.nextBeat),
-          affection: isRecord(br.affection)
-            ? Object.fromEntries(Object.entries(br.affection).filter((e): e is [string, number] => typeof e[1] === "number"))
-            : undefined,
-          setFlags: Array.isArray(br.setFlags) ? br.setFlags.filter((f): f is string => typeof f === "string") : undefined,
+          affection: numbers(br.affection, 5),
+          setFlags: Array.isArray(br.setFlags) ? flagList(br.setFlags) : undefined,
+          requires: normalizeCondition(br.requires),
         })),
     }));
   if (!beats.length) return null;
+  const endingBeats = new Set(beats.filter((b) => b.ending).map((b) => b.id));
+  const anytimeEndings: StoryAnytimeEnding[] = records(raw.anytimeEndings)
+    .filter((e) => endingBeats.has(str(e.beat)) && str(e.when).trim())
+    .map((e) => ({ beat: str(e.beat), when: str(e.when).trim(), requires: normalizeCondition(e.requires) }));
+  const rules = Array.isArray(raw.rules) ? raw.rules.filter((r): r is string => typeof r === "string" && r.trim() !== "").map((r) => r.trim()) : [];
   return {
     format: 1,
     id,
     title: str(raw.title),
     subtitle: str(raw.subtitle) || undefined,
     blurb: str(raw.blurb),
+    medium: str(raw.medium).trim() || "interactive Japanese visual novel",
+    rules,
+    affectionLabel: str(raw.affectionLabel).trim().slice(0, 24) || "Affection",
+    workModeHandoff: raw.workModeHandoff !== false,
     setting: {
       town: str(setting.town),
       university: str(setting.university),
@@ -232,6 +336,7 @@ export function normalizeStory(raw: unknown, id: string): StoryManifest | null {
     },
     protagonist: {
       defaultName: str(protagonist.defaultName) || "Ren",
+      fixedName: protagonist.fixedName === true,
       pack: str(protagonist.pack),
       age: num(protagonist.age, 0),
       bio: str(protagonist.bio),
@@ -242,6 +347,8 @@ export function normalizeStory(raw: unknown, id: string): StoryManifest | null {
     startBeat: str(raw.startBeat) || beats[0].id,
     maxImprovTurns: num(raw.maxImprovTurns, 3),
     divergenceThreshold: num(raw.divergenceThreshold, 3),
+    flags: flagList(raw.flags),
+    anytimeEndings,
     beats,
   };
 }
@@ -273,6 +380,24 @@ export function resolveStoryBgPath(storyId: string, bgId: string, bundledDir: st
       if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
         return candidate;
       }
+    }
+  }
+  return null;
+}
+
+/** A sprite picture's name: an emotion, optionally with `-blink` or `-talk1..3`. */
+const SPRITE_STEM = /^(neutral|happy|shy|surprised|sad|angry|thinking)(-blink|-talk[1-3])?$/;
+
+/**
+ * A character's own picture inside the story's folder (`sprites/<character>/<stem>.webp`). Stories keep their sprites here rather than as
+ * picture packs, so a story's characters (children, for one) never show up among the companion's looks.
+ */
+export function resolveStorySpritePath(storyId: string, charId: string, stem: string, bundledDir: string, userDir: string): string | null {
+  if (!isStoryId(storyId) || !SAFE_ID.test(charId) || !SPRITE_STEM.test(stem)) return null;
+  for (const root of [userDir, bundledDir]) {
+    for (const ext of BG_EXTS) {
+      const candidate = path.join(root, storyId, "sprites", charId, `${stem}${ext}`);
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
     }
   }
   return null;
@@ -336,6 +461,7 @@ export function listStories(bundledDir: string, userDir: string, savesDir: strin
         subtitle: manifest.subtitle,
         blurb: manifest.blurb,
         defaultProtagonistName: manifest.protagonist.defaultName,
+        fixedProtagonistName: manifest.protagonist.fixedName,
         protagonistPack: manifest.protagonist.pack,
         characters: manifest.characters.map((c) => ({ id: c.id, name: c.name, pack: c.pack, role: c.role })),
         source,
@@ -358,9 +484,12 @@ export function createInitialStoryState(manifest: StoryManifest, protagonistName
   for (const c of manifest.characters) affection[c.id] = 0;
   return {
     storyId: manifest.id,
-    protagonistName: cleanProtagonistName(protagonistName, manifest.protagonist.defaultName),
+    protagonistName: manifest.protagonist.fixedName
+      ? cleanProtagonistName(manifest.protagonist.defaultName)
+      : cleanProtagonistName(protagonistName, manifest.protagonist.defaultName),
     beatId: beat.id,
     day: beat.day,
+    when: whenLabel(beat),
     timeOfDay: beat.timeOfDay,
     locationId: beat.locationId,
     locationName: loc.name,
@@ -397,6 +526,8 @@ export function parseStoryOutput(raw: string): { text: string; update: StoryTagU
         if (!val) continue;
         if (key === "beat" && SAFE_ID.test(val)) {
           update.beat = val;
+        } else if (key === "choice" && /^\d{1,2}$/.test(val)) {
+          update.choice = Number.parseInt(val, 10);
         } else if (key === "speaker" && SAFE_ID.test(val.toLowerCase())) {
           update.speaker = val.toLowerCase();
         } else if (key === "emotion" && VALID_EMOTIONS.has(val.toLowerCase() as StoryEmotion)) {
@@ -438,34 +569,65 @@ export function applyStoryUpdate(manifest: StoryManifest, prev: StorySaveState, 
     updatedAt: Date.now(),
   };
 
-  // Apply affection deltas (only for known cast members, clamped -2..+2)
-  const charIds = new Set(manifest.characters.map((c) => c.id));
-  for (const [id, delta] of Object.entries(update.affection)) {
-    if (!charIds.has(id)) continue;
-    const clamped = Math.max(-2, Math.min(2, delta));
-    next.affection[id] = (next.affection[id] ?? 0) + clamped;
+  // Where the brain may go from here: an open choice of the current beat, or an open anytime ending. Anything else is not a move:
+  // a beat whose condition does not hold (or that is not a choice of this beat at all) stays closed whatever the brain writes.
+  const current = manifest.beats.find((b) => b.id === prev.beatId);
+  const choices = current ? openBranches(current, prev) : [];
+  const anytime = current ? openAnytimeEndings(manifest, current, prev) : [];
+  let branch: StoryBranch | undefined;
+  let target: string | undefined;
+  const picked = update.choice ? choices[update.choice - 1] : undefined;
+  if (picked && (!update.beat || update.beat === picked.nextBeat)) {
+    branch = picked;
+    target = picked.nextBeat;
+  } else if (update.beat && update.beat !== prev.beatId) {
+    const matches = choices.filter((br) => br.nextBeat === update.beat);
+    if (matches.length) {
+      target = update.beat;
+      // Two choices can lead to the same beat with different effects; without a choice number neither is assumed.
+      if (matches.length === 1) branch = matches[0];
+    } else if (anytime.some((e) => e.beat === update.beat)) {
+      target = update.beat;
+    }
+  }
+  if (!target && update.ending) {
+    const end = anytime.find((e) => manifest.beats.find((b) => b.id === e.beat)?.ending?.id === update.ending);
+    if (end) target = end.beat;
   }
 
-  // Merge flags
-  for (const flag of update.flags) {
+  // Affection: the brain's own judgement of this turn (only for known cast members, clamped -2..+2), except where the choice taken says
+  // what it is worth; the story file's numbers win over the brain's for those characters.
+  const charIds = new Set(manifest.characters.map((c) => c.id));
+  const deltas: Record<string, number> = {};
+  for (const [id, delta] of Object.entries(update.affection)) {
+    if (charIds.has(id)) deltas[id] = Math.max(-2, Math.min(2, delta));
+  }
+  for (const [id, delta] of Object.entries(branch?.affection ?? {})) {
+    if (charIds.has(id)) deltas[id] = delta;
+  }
+  for (const [id, delta] of Object.entries(deltas)) next.affection[id] = (next.affection[id] ?? 0) + delta;
+
+  // Flags: the choice's own, and what the brain notes. A flag a condition tests comes only from a choice (or the story's `flags` list), or a
+  // brain could open a condition by naming it.
+  const guarded = conditionFlags(manifest);
+  const fromBrain = update.flags.filter((f) => !guarded.has(f) || manifest.flags.includes(f));
+  for (const flag of [...(branch?.setFlags ?? []), ...fromBrain]) {
     if (!next.flags.includes(flag)) next.flags.push(flag);
   }
 
-  // Advance beat if valid and different
-  if (update.beat && update.beat !== prev.beatId) {
-    const beat = manifest.beats.find((b) => b.id === update.beat);
-    if (beat) {
-      next.beatId = beat.id;
-      next.day = beat.day;
-      next.timeOfDay = beat.timeOfDay;
-      next.locationId = beat.locationId;
-      const loc = manifest.locations[beat.locationId];
-      next.locationName = loc ? loc.name : beat.locationId;
-      next.bg = loc?.bg ?? null;
-      next.cast = beat.cast.map((m) => ({ ...m }));
-      next.improvTurns = 0;
-      if (beat.ending) next.ending = { ...beat.ending };
-    }
+  const beat = target ? manifest.beats.find((b) => b.id === target) : undefined;
+  if (beat) {
+    next.beatId = beat.id;
+    next.day = beat.day;
+    next.when = whenLabel(beat);
+    next.timeOfDay = beat.timeOfDay;
+    next.locationId = beat.locationId;
+    const loc = manifest.locations[beat.locationId];
+    next.locationName = loc ? loc.name : beat.locationId;
+    next.bg = loc?.bg ?? null;
+    next.cast = beat.cast.map((m) => ({ ...m }));
+    next.improvTurns = 0;
+    if (beat.ending) next.ending = { ...beat.ending };
   } else if (update.improv) {
     next.improvTurns = prev.improvTurns + 1;
     next.divergenceScore = prev.divergenceScore + 1;
@@ -500,20 +662,25 @@ export function applyStoryUpdate(manifest: StoryManifest, prev: StorySaveState, 
     }
   }
 
-  // Ending check
-  if (update.ending) {
-    const endingBeat = manifest.beats.find((b) => b.ending?.id === update.ending);
-    if (endingBeat?.ending) {
-      next.ending = { ...endingBeat.ending };
-    }
-  }
+  // An ending comes only with its beat (entered above); `ending=<id>` alone cannot end the story somewhere else.
 
   // Far-divergence suggestion to design a custom scenario in Work mode
-  if (update.diverge || next.divergenceScore >= manifest.divergenceThreshold) {
+  if (manifest.workModeHandoff && (update.diverge || next.divergenceScore >= manifest.divergenceThreshold)) {
     next.suggestWorkMode = true;
   }
 
   return next;
+}
+
+/** Every flag a condition of the story tests. */
+export function conditionFlags(manifest: StoryManifest): Set<string> {
+  const out = new Set<string>();
+  const addCond = (c?: StoryCondition) => {
+    for (const f of [...(c?.flags ?? []), ...(c?.notFlags ?? []), ...(c?.anyFlags ?? [])]) out.add(f);
+  };
+  for (const b of manifest.beats) for (const br of b.branches) addCond(br.requires);
+  for (const e of manifest.anytimeEndings) addCond(e.requires);
+  return out;
 }
 
 export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySaveState): string {
@@ -522,7 +689,7 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
   const speakers = [...manifest.characters.map((c) => c.id), "narrator"].join("|");
   const affectionKeys = manifest.characters.map((c) => `${c.id}=<+0|+1|+2|-1> `).join("");
   const example = manifest.characters[0];
-  const exampleTag = `[story beat=${(manifest.beats[1] ?? manifest.beats[0]).id} speaker=${example?.id ?? "narrator"} emotion=happy${example ? ` ${example.id}=+1` : ""}]`;
+  const exampleTag = `[story choice=1 beat=${(manifest.beats[1] ?? manifest.beats[0]).id} speaker=${example?.id ?? "narrator"} emotion=happy${example ? ` ${example.id}=+1` : ""}]`;
 
   const castLines = manifest.characters
     .map(
@@ -532,11 +699,13 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
     .join("\n");
 
   const beatList = manifest.beats
-    .map((b) => `  - \`${b.id}\` (Day ${b.day} · ${b.timeOfDay} · ${manifest.locations[b.locationId]?.name ?? b.locationId}): ${b.summary}`)
+    .map((b) => `  - \`${b.id}\` (${whenLabel(b)} · ${b.timeOfDay} · ${manifest.locations[b.locationId]?.name ?? b.locationId}): ${b.summary}`)
     .join("\n");
+  const rules = manifest.rules.length ? [``, `## Rules of this story`, ...manifest.rules.map((r) => `- ${r}`)] : [];
+  const medium = manifest.medium.replace(/^(an?|the)\s+/i, "");
 
   return [
-    `You are the narrator and character director for an interactive Japanese visual novel titled "${manifest.title}".`,
+    `You are the narrator and character director for ${/^[aeiou]/i.test(medium) ? "an" : "a"} ${medium} titled "${manifest.title}".`,
     settingLine && `Setting: ${settingLine}.`,
     manifest.setting.crucible && `Central crucible: ${manifest.setting.crucible}`,
     ``,
@@ -546,8 +715,9 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
     castLines,
     `Relationship between cast: ${manifest.relationship}`,
     ``,
-    `Scenario beats (valid beat IDs):`,
+    `Scenario beats (valid beat IDs; a beat is only reached through a choice the turn context lists as open):`,
     beatList,
+    ...rules,
     ``,
     `## Writing Craft & Anti-AI-Tells Rules`,
     `- Keep each reply crisp and screen-friendly like a real visual novel: 1–2 short sensory narration lines (wrapped in *asterisks*) and 1–3 spoken lines with clear speaker attribution when two characters share the scene.`,
@@ -558,31 +728,29 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
     ``,
     `## Hidden State Tag Protocol (REQUIRED at the very end of every reply)`,
     `End every single reply with ONE hidden tag on its own final line (never mention the tag in prose):`,
-    `[story beat=<beatId> speaker=<${speakers}> emotion=<neutral|happy|shy|surprised|sad|angry|thinking> ${affectionKeys}flag=<optional_flag> improv=<true|false> diverge=<true|false>]`,
+    `[story choice=<n> beat=<beatId> speaker=<${speakers}> emotion=<neutral|happy|shy|surprised|sad|angry|thinking> ${affectionKeys}flag=<optional_flag> improv=<true|false>${manifest.workModeHandoff ? " diverge=<true|false>" : ""}]`,
     `- Only include keys that apply (e.g. \`${exampleTag}\`).`,
-    `- If the player's free-text input maps to one of the current beat's planned branches, advance \`beat=<nextBeat>\` and apply its affection/flags. When advancing to a new beat, narrate the arrival into that new location/scene in the same reply so the stage sprites and location header match the text on screen.`,
-    `- If the player goes off-script, improvise warmly in character for up to ${manifest.maxImprovTurns} turns with \`improv=true\` (keeping the current beat ID, or setting \`bg=none\` if they go somewhere unmapped), then steer naturally back to the next time-of-day anchor.`,
-    `- If the player persistently rejects the main scenario or pushes far off-rail, set \`diverge=true\` and gently mention in a brief out-of-character closing note that they can switch to **Work mode** to design their own custom scenario in \`data/stories/\`.`,
+    `- If the player's free-text input maps to one of the open choices the turn context lists, write its number as \`choice=<n>\` and its \`beat=<nextBeat>\`; the story applies that choice's ${manifest.affectionLabel.toLowerCase()} and flags itself. A beat that is not an open choice is not reached, whatever the tag says. When advancing to a new beat, narrate the arrival into that new location/scene in the same reply so the stage sprites and location header match the text on screen.`,
+    `- If the player goes off-script, improvise in character for up to ${manifest.maxImprovTurns} turns with \`improv=true\` (keeping the current beat ID, or setting \`bg=none\` if they go somewhere unmapped), then steer naturally back to the next time-of-day anchor.`,
+    manifest.workModeHandoff
+      ? `- If the player persistently rejects the main scenario or pushes far off-rail, set \`diverge=true\` and gently mention in a brief out-of-character closing note that they can switch to **Work mode** to design their own custom scenario in \`data/stories/\`.`
+      : `- If the player persistently rejects the main scenario, keep steering back to it in character; this story has no other place to go.`,
     `- When an ending beat concludes, include \`ending=<endingId>\` in the tag.`,
   ].join("\n");
 }
 
 export function buildStoryTurnContext(manifest: StoryManifest, state: StorySaveState, isOpening: boolean): string {
   const beat = manifest.beats.find((b) => b.id === state.beatId) ?? manifest.beats[0];
-  const branches = beat.branches.length
-    ? beat.branches
-        .map((br) => {
-          const aff = br.affection
-            ? " " +
-              Object.entries(br.affection)
-                .map(([k, v]) => `${k}=${v >= 0 ? `+${v}` : v}`)
-                .join(" ")
-            : "";
-          const fl = br.setFlags?.length ? ` flag=${br.setFlags.join(",")}` : "";
-          return `  - If player's action matches "${br.intent}" -> beat=${br.nextBeat}${aff}${fl}`;
-        })
-        .join("\n")
-    : "  (Ending beat — bring the scene to a heartfelt close and include ending=" + (beat.ending?.id ?? "done") + ")";
+  const open = openBranches(beat, state);
+  const branches = beat.ending
+    ? `  (Ending beat — bring the scene to a close that fits it and include ending=${beat.ending.id})`
+    : open.length
+      ? open.map((br, i) => `  - choice=${i + 1}: if the player's action matches "${br.intent}" -> beat=${br.nextBeat}`).join("\n")
+      : "  (No choice is open: improvise in this beat.)";
+  const anytime = openAnytimeEndings(manifest, beat, state);
+  const anytimeLines = anytime.length
+    ? [`Endings open at any time (only when the player really does this):`, ...anytime.map((e) => `  - ${e.when} -> beat=${e.beat}`)]
+    : [];
 
   const affLine = Object.entries(state.affection)
     .map(([k, v]) => `${k}:${v}`)
@@ -600,11 +768,12 @@ export function buildStoryTurnContext(manifest: StoryManifest, state: StorySaveS
 
   return [
     `[Story Director Context — do not repeat verbatim]`,
-    `Current Beat: ${beat.id} (Day ${beat.day} · ${beat.timeOfDay} · ${state.locationName})`,
+    `Current Beat: ${beat.id} (${whenLabel(beat)} · ${beat.timeOfDay} · ${state.locationName})`,
     `Scene Direction: ${beat.direction}`,
-    `Affection: ${affLine} | Flags: ${flagsLine} | Improv turns on this beat: ${state.improvTurns}/${manifest.maxImprovTurns} | Divergence: ${state.divergenceScore}/${manifest.divergenceThreshold}`,
-    `Planned branches from this beat:`,
+    `${manifest.affectionLabel}: ${affLine} | Flags: ${flagsLine} | Improv turns on this beat: ${state.improvTurns}/${manifest.maxImprovTurns}${manifest.workModeHandoff ? ` | Divergence: ${state.divergenceScore}/${manifest.divergenceThreshold}` : ""}`,
+    `Open choices from this beat:`,
     branches,
+    ...anytimeLines,
     isOpening ? `Begin the story now at "${beat.id}" with a vivid, grounded opening scene and wait for ${state.protagonistName}'s response.` : "",
     recent,
   ]
@@ -624,6 +793,7 @@ function summarizeSave(slot: string, label: string, data: StorySaveState): Story
     label,
     protagonistName: data.protagonistName,
     day: data.day,
+    when: whenLabel(data),
     timeOfDay: data.timeOfDay,
     locationName: data.locationName,
     beatId: data.beatId,
