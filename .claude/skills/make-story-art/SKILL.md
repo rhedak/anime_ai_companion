@@ -66,10 +66,12 @@ for stories:
   - "An error has occurred": press Try again once.
   - The page falls back to its start with the prompt back in the box and no answer: nothing was made; one more try at most.
   - "Creating your image" for over five minutes: leave it and look at that chat later.
-  - So far the declined or dropped ones were mostly scenes with several children. Plan a version without people early
-    (a place, an object) rather than spending the evening on one.
-- Download with `scripts/take-download.sh <stories-art/<id>/originals/<name>.jpeg>` right after clicking
-  "Download full-sized image", then look at the picture at full size (hands, eyes, stray text) before using it.
+  - So far the declined or dropped ones were mostly scenes with several children, and every one of them worked a day
+    later with the same prompt and references. Leave it for another day before changing the picture.
+- Download with `scripts/take-download.sh <stories-art/<id>/originals/<name>.jpeg> <width>x<height>` right after
+  clicking "Download full-sized image" (3:4 is 1752x2336, 16:9 is 2720x1530), then look at the picture at full size
+  (hands, eyes, stray text) before using it. Someone else may be using Gemini on the same computer: never move a
+  download you have not looked at into place, and put one that is not yours back in `~/Downloads`.
 - Add it to `art.json`, run `places <id>`, and write the exact prompt, the references and what came of it, declined
   ones too, into `stories-art/<id>/prompts.md`.
 
