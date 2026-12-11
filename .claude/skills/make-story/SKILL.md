@@ -51,6 +51,15 @@ entry to `.claude/launch.json` and restore the file afterwards. Look at a phone 
 play to an ending and open its credits. For the owner's phone over the local network, serve on `0.0.0.0` only when they
 ask, say that anyone on the network can open it, and stop it when they are done.
 
+## A trailer
+
+A social media trailer (1080 x 1920) is recorded from the real app with the tools of `trailer/`. A fan story's script lives with its art, in the
+packs repository (`stories-art/<id>/trailer/make.mjs`; Year One is the worked example, its header says how to run it): a hook from the scene
+pictures, the browser demo's choices, a typed answer to a real brain, Work mode adding a scene to a copy of the story, and an end card with
+the disclaimer. It spends the owner's plan, so say so. Read every scene's stills before handing it over (the words are the model's, and a take
+can be wrong), and scan the frames for anything personal. It shows unreleased work as soon as `dev` is ahead: say what has to be released and
+published before it may be posted.
+
 ## Publish (only on the owner's word; each push and run is its own yes)
 
 1. The app side first: the engine commit the story needs is on GitHub (`dev`).
