@@ -87,6 +87,23 @@ export async function stage(target = out) {
   if (!html.includes(styleTag) || !html.includes("<body>") || !/<title>[^<]*<\/title>/.test(html)) throw new Error("public/index.html has changed shape: update demo/stage.mjs");
   html = html.replace(styleTag, `${styleTag}\n  <link rel="stylesheet" href="demo.css">`);
   html = html.replace(/<title>[^<]*<\/title>/, "<title>Anime AI Companion (demo)</title>");
+  // A link to the demo shows this card when it is shared. Crawlers run no script and a static host sends them the same page
+  // for every ?pack= and ?story=, so it is one card for the demo as a whole; the picture is the documentation site's.
+  const site = "https://rhedak.github.io/anime_ai_companion/";
+  const card = "Try the anime companion in your browser: change her look, or play a story. Free and open source.";
+  const social = [
+    `<meta name="description" content="${card}">`,
+    `<meta property="og:type" content="website">`,
+    `<meta property="og:site_name" content="Anime AI Companion">`,
+    `<meta property="og:title" content="Anime AI Companion (demo)">`,
+    `<meta property="og:description" content="${card}">`,
+    `<meta property="og:image" content="${site}assets/og-banner.jpg">`,
+    `<meta property="og:image:width" content="1200">`,
+    `<meta property="og:image:height" content="630">`,
+    `<meta property="og:image:alt" content="Anime AI Companion: two of the drawn characters beside the title">`,
+    `<meta name="twitter:card" content="summary_large_image">`,
+  ];
+  html = html.replace("</title>", `</title>\n  ${social.join("\n  ")}`);
   // The demo's stories are played by clicking choices; typing your own is the full app's.
   const storyLead = "Pick a scenario to play. Type your choices freely in your own words.";
   if (!html.includes(storyLead)) throw new Error("public/index.html's Story picker line has changed: update demo/stage.mjs");

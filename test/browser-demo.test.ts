@@ -726,6 +726,8 @@ test("staging the demo gives a flat static folder in demo mode that loads the de
     assert.match(html, /<body class="demo">/);
     assert.match(html, /href="demo\.css"/);
     assert.match(html, /<title>Anime AI Companion \(demo\)<\/title>/);
+    assert.match(html, /property="og:image" content="https:\/\/rhedak\.github\.io\/anime_ai_companion\/assets\/og-banner\.jpg"/, "a shared link shows a picture");
+    assert.match(html, /name="twitter:card" content="summary_large_image"/);
     assert.match(html, /demo-banner[^]*nothing you type is sent anywhere[^]*github\.com\/rhedak\/anime_ai_companion/);
     assert.match(html, /demo-banner-short[^>]*>[^<]*nothing is sent anywhere/, "the short line keeps the privacy statement");
     assert.match(html, /class="demo-banner-toggle" aria-expanded="true"/, "the notice can be folded");
