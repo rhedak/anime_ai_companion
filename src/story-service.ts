@@ -63,6 +63,8 @@ export interface StoryClientState {
   castNames: string[];
   settingLine: string;
   protagonistImageUrl: string | null;
+  /** The first character's picture, whose face is the tab's icon while the story is on screen. */
+  iconImageUrl: string | null;
   beatId: string;
   day: number;
   /** "Day N", or the story's own label for this beat's time. */
@@ -207,6 +209,14 @@ export function createStoryService(deps: StoryServiceDeps) {
     const protagonistImageUrl = resolveStoryProtagonistPath(manifest.id, deps.bundledStoriesDir, deps.userStoriesDir)
       ? `/story-protagonist/${encodeURIComponent(manifest.id)}`
       : resolvePackFrameUrl(manifest.protagonist.pack, "neutral", deps.userPacksDir, deps.bundledPacksDir);
+    const lead = manifest.characters[0];
+    const iconImageUrl = !lead
+      ? null
+      : resolveStorySpritePath(manifest.id, lead.id, "neutral", deps.bundledStoriesDir, deps.userStoriesDir)
+        ? `/story-sprite/${encodeURIComponent(manifest.id)}/${encodeURIComponent(lead.id)}/neutral`
+        : lead.pack
+          ? resolvePackFrameUrl(lead.pack, "neutral", deps.userPacksDir, deps.bundledPacksDir)
+          : null;
     const endingImageUrl =
       state.ending && resolveStoryEndingPath(manifest.id, state.ending.id, deps.bundledStoriesDir, deps.userStoriesDir)
         ? `/story-ending/${encodeURIComponent(manifest.id)}/${encodeURIComponent(state.ending.id)}`
@@ -226,6 +236,7 @@ export function createStoryService(deps: StoryServiceDeps) {
       speechPitch: Object.fromEntries(manifest.characters.map((c) => [c.name, c.speechPitch ?? 1])),
       settingLine: [manifest.setting.town, manifest.setting.university].filter(Boolean).join(" & "),
       protagonistImageUrl,
+      iconImageUrl,
       beatId: state.beatId,
       day: state.day,
       when: whenLabel(state),

@@ -194,6 +194,7 @@ describe("story engine", () => {
       assert.equal(st.beatId, "day1_station");
       assert.equal(st.bgUrl, "/story-bg/university-town/station-plaza");
       assert.equal(st.protagonistImageUrl, "/story-protagonist/university-town");
+      assert.match(st.iconImageUrl ?? "", /\/pack-frame\/risa-dress\/neutral\/full$/, "the first character's face for the tab");
       assert.ok(st.cast[0].imageUrl?.includes("/pack-frame/risa-dress/"), "resolves bundled Risa sprite");
       assert.equal(st.turns.length, 1);
 

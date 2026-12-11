@@ -23,3 +23,15 @@ test("the words in the title are cut to a sensible length", () => {
   createAttention(doc).notify("x".repeat(200));
   assert.ok(doc.title.length <= 2 + 60 + 3 + 4 + 1, doc.title);
 });
+
+test("something on screen can take over the title, and hands it back", () => {
+  const doc = { title: "Risa", hidden: true };
+  const a = createAttention(doc);
+  a.setPage("A Story");
+  a.setName("Hana");
+  assert.equal(doc.title, "A Story", "a rename waits until the story is gone");
+  a.notify("Done");
+  assert.equal(doc.title, "● Done · A Story");
+  a.setPage(null);
+  assert.equal(doc.title, "● Done · Hana");
+});

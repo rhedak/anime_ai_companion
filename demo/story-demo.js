@@ -488,6 +488,8 @@ export function createDemoStory({
         ...anim,
       };
     });
+    const lead = activeManifest.characters?.[0];
+    const iconImageUrl = lead ? (storySpriteAnims(activeManifest.id, lead.id, "neutral")?.imageUrl ?? resolveSprite(lead.pack, "neutral")) : null;
     const bgs = storyAssets?.backgrounds?.[activeManifest.id] || [];
     const bgUrl = loc.bg && bgs.includes(loc.bg) ? storyPicture(activeManifest.id, "backgrounds", loc.bg) : null;
     const ends = storyAssets?.endings?.[activeManifest.id] || [];
@@ -514,6 +516,7 @@ export function createDemoStory({
         resolveSprite(activeManifest.protagonist.pack, "neutral") ||
         (storyAssets?.protagonists ? null : storyAssets?.protagonist) ||
         null,
+      iconImageUrl,
       beatId: state.beatId,
       day: state.day,
       when: whenLabel(state),

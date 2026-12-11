@@ -67,6 +67,8 @@ is set only by a choice (or by the brain, if the story lists it under `flags`).
 `anytimeEndings` are endings the brain may go to from any beat, each with a sentence saying when (`{ "beat": "bad_expelled", "when": "Harry
 keeps sneaking out after being warned" }`); the beat must have an `ending`.
 
+While a story is on screen, the browser tab carries its title, with the face of its first character as the icon.
+
 ### A scene's own picture
 
 A new scene comes a paragraph at a time: **Next** (or a tap) brings the following one, and with **Auto** on the text is typed at your

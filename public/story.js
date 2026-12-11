@@ -51,6 +51,7 @@ function renderVnText(container, raw) {
  *   send: (msg: Record<string, unknown>) => void;
  *   onExit: (target: "chat" | "work") => void;
  *   voice?: () => ReturnType<typeof import("./speech.js").createVoice>;
+ *   page?: (title: string | null) => void;
  * }} hooks
  */
 export function createStoryUI(hooks) {
@@ -1051,6 +1052,45 @@ export function createStoryUI(hooks) {
     apply();
   }
 
+  const tabIcon = /** @type {HTMLLinkElement | null} */ (document.querySelector('link[rel="icon"]'));
+  const plainIcon = tabIcon?.getAttribute("href") || "";
+  let iconFor = "";
+
+  /** The tab's icon: the face at the top of a figure's picture, or the page's own for "". @param {string} url */
+  function setTabIcon(url) {
+    if (!tabIcon || url === iconFor) return;
+    iconFor = url;
+    tabIcon.setAttribute("href", plainIcon);
+    if (!url) return;
+    const img = new Image();
+    img.onload = () => {
+      if (iconFor !== url) return;
+      const side = Math.min(img.naturalWidth, img.naturalHeight * 0.21);
+      const top = Math.max(0, measureTop(img) * img.naturalHeight - side * 0.04);
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 64;
+      const context = canvas.getContext("2d");
+      if (!context) return;
+      // On a disc of its own, so that pale hair shows on a light tab bar and dark hair on a dark one.
+      context.arc(32, 32, 32, 0, 2 * Math.PI);
+      context.clip();
+      context.fillStyle = "#6d5f92";
+      context.fillRect(0, 0, 64, 64);
+      context.drawImage(img, (img.naturalWidth - side) / 2, top, side, side, 0, 0, 64, 64);
+      try {
+        tabIcon.setAttribute("href", canvas.toDataURL("image/png"));
+      } catch {} // a picture from another site cannot be read back: the page keeps its own icon
+    };
+    img.src = url;
+  }
+
+  /** While a story is on screen the tab carries its title and its lead's face; otherwise the page's own. */
+  function syncPage() {
+    const on = Boolean(active && !inPicker && state);
+    hooks.page?.(on ? state.title : null);
+    setTabIcon(on ? state.iconImageUrl || "" : "");
+  }
+
   /** On a phone the top bar's buttons are a menu. @param {boolean} open */
   function setMenu(open) {
     el("story-menu").closest(".story-bar")?.classList.toggle("menu-open", open);
@@ -1142,6 +1182,7 @@ export function createStoryUI(hooks) {
 
   function renderStage() {
     if (!state) return;
+    syncPage();
     hudEl.textContent = `${whenOf(state)} · ${state.timeOfDay} · ${state.locationName}`;
     syncLoading();
 
@@ -1336,6 +1377,7 @@ export function createStoryUI(hooks) {
     inPicker = true;
     picker.hidden = false;
     stage.hidden = true;
+    syncPage();
     hooks.send({ type: "story-catalog" });
   });
   el("story-toggle-slots").addEventListener("click", () => {
@@ -1460,6 +1502,7 @@ export function createStoryUI(hooks) {
     inPicker = true;
     picker.hidden = false;
     stage.hidden = true;
+    syncPage();
     hooks.send({ type: "story-catalog" });
   });
   el("story-credits-open").addEventListener("click", () => openCredits());
@@ -1472,6 +1515,7 @@ export function createStoryUI(hooks) {
     inPicker = true;
     picker.hidden = false;
     stage.hidden = true;
+    syncPage();
     hooks.send({ type: "story-catalog" });
   });
   el("story-handoff-btn").addEventListener("click", () => {
@@ -1514,6 +1558,7 @@ export function createStoryUI(hooks) {
         inPicker = true;
         picker.hidden = false;
         stage.hidden = true;
+        syncPage();
       }
     },
     exit() {
@@ -1523,6 +1568,7 @@ export function createStoryUI(hooks) {
       setVoice(false);
       shell.hidden = true;
       closeDrawers();
+      syncPage();
     },
     handleMessage(msg) {
       if (msg.type === "story-catalog") {

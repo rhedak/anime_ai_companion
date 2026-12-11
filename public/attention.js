@@ -4,14 +4,21 @@
  */
 export function createAttention(doc) {
   let name = doc.title;
+  let page = "";
   let note = "";
   const show = () => {
-    doc.title = note ? `● ${note} · ${name}` : name;
+    const base = page || name;
+    doc.title = note ? `● ${note} · ${base}` : base;
   };
   return {
     /** The page's own title (her name): the mark, if there is one, stays in front of it. */
     setName(next) {
       name = next;
+      show();
+    },
+    /** What is on screen has a title of its own, such as a story; empty or null goes back to her name. */
+    setPage(next) {
+      page = next || "";
       show();
     },
     /** Marks the title when the tab is hidden. Returns whether it did (a tab being looked at needs no mark). */
