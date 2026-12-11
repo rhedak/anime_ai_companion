@@ -2225,7 +2225,7 @@ wss.on("connection", (ws) => {
       const res = story.resume(msg.storyId, slot);
       if (!res.ok) ws.send(JSON.stringify({ type: "story-error", message: res.error }));
     } else if (msg.type === "story-send" && typeof msg.text === "string") {
-      const res = story.send(msg.text);
+      const res = story.send(msg.text, msg.cutIn === true);
       if (!res.ok) ws.send(JSON.stringify({ type: "story-error", message: res.error }));
     } else if (msg.type === "story-stop") {
       story.stop();

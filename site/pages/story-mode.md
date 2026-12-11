@@ -9,6 +9,9 @@ does. How good the writing is depends on the model.
 
 ## Playing
 
+- Your words move the story on when they do what the moment calls for. A question or small talk is answered in the same scene.
+- You can type before a scene has finished. The rest of it appears, the character reacts to what you said and leads back, and the story does not move on.
+- The brain can be changed under **Options**. The story stays where it is, and Chat starts a new conversation.
 - The game saves itself after every scene, and **Save / Load** has three slots of your own. Saves are in `data/story-saves/`.
 - **Stop** drops the scene being written.
 - **Status** shows where you are in the story, and `/story status` says the same in chat.

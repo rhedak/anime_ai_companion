@@ -575,7 +575,10 @@ export function createInitialStoryState(manifest: StoryManifest, protagonistName
 }
 
 /** Strips `[story ...]` tags (and any trailing incomplete one, down to its `[`, while streaming) and extracts the last tag update. */
-export function parseStoryOutput(raw: string): { text: string; update: StoryTagUpdate } {
+/** The line the brain puts where a new scene starts, and the heading the story keeps in its place. */
+const SCENE_LINE = /^[ \t]*\[scene\b[^\]\n]*\][ \t]*$/i;
+
+export function parseStoryOutput(raw: string): { text: string; update: StoryTagUpdate; sceneAt?: number } {
   const update: StoryTagUpdate = { affection: {}, flags: [], improv: false, diverge: false };
   const stripped = raw
     .replace(/\[story\s+([^\]]+)\]/gi, (_full, body: string) => {
@@ -618,10 +621,34 @@ export function parseStoryOutput(raw: string): { text: string; update: StoryTagU
       return "";
     })
     .replace(/\[(?:s(?:t(?:o(?:r(?:y(?:\s[^\]]*)?)?)?)?)?)?$/i, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+    .replace(/\[sc(?:e(?:n(?:e[^\]\n]*)?)?)?$/i, "");
 
-  return { text: stripped, update };
+  // Where the new scene starts, counted in paragraphs (lines with something on them) as the page counts them.
+  let sceneAt: number | undefined;
+  let count = 0;
+  const lines: string[] = [];
+  for (const line of stripped.split("\n")) {
+    if (SCENE_LINE.test(line)) {
+      sceneAt ??= count;
+      continue;
+    }
+    if (line.trim()) count++;
+    lines.push(line);
+  }
+  const text = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+
+  return { text, update, ...(sceneAt === undefined ? {} : { sceneAt }) };
+}
+
+/**
+ * Puts the new scene's heading into a reply that moves on, where the brain marked it. With no mark it goes before the last
+ * paragraph: late is better than a picture of a place the text has not reached.
+ */
+export function splitScene(text: string, sceneAt: number | undefined, heading: string): { text: string; at: number } {
+  const parts = text.split("\n").filter((line) => line.trim());
+  const at = Math.max(0, Math.min(sceneAt ?? parts.length - 1, parts.length - 1));
+  parts.splice(at, 0, `[scene ${heading.replace(/[\[\]\n]/g, " ")}]`);
+  return { text: parts.join("\n\n"), at };
 }
 
 export function applyStoryUpdate(manifest: StoryManifest, prev: StorySaveState, update: StoryTagUpdate): StorySaveState {
@@ -795,7 +822,8 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
     `Begin every single reply with ONE hidden tag on its own first line, before any prose (never mention the tag in prose). Decide what the player's action does, write that in the tag, then write the scene that follows from it:`,
     `[story choice=<n> beat=<beatId> speaker=<${speakers}> emotion=<neutral|happy|shy|surprised|sad|angry|thinking> ${affectionKeys}flag=<optional_flag> improv=<true|false>${manifest.workModeHandoff ? " diverge=<true|false>" : ""}]`,
     `- Only include keys that apply (e.g. \`${exampleTag}\`).`,
-    `- If the player's free-text input maps to one of the open choices the turn context lists, write its number as \`choice=<n>\` and its \`beat=<nextBeat>\`; the story applies that choice's ${manifest.affectionLabel.toLowerCase()} and flags itself. A beat that is not an open choice is not reached, whatever the tag says. When advancing to a new beat, answer what the player did and then, in the same reply, write the new scene from its direction (the turn context gives it) as far as that direction says to go, so the stage sprites and location header match the text on screen.`,
+    `- Move on only when what the player says or does carries out an open choice, all of what it describes. A question, a remark or small talk belongs to the scene you are in: answer it there and stop, with no \`choice\` and no new \`beat\`, even when it touches what a choice is about. When in doubt, stay: the player can always say more.`,
+    `- When it does carry one out, write its number as \`choice=<n>\` and its \`beat=<nextBeat>\`; the story applies that choice's ${manifest.affectionLabel.toLowerCase()} and flags itself. A beat that is not an open choice is not reached, whatever the tag says. When advancing to a new beat, first answer what the player did in the scene as it is, then put \`[scene]\` on a line of its own, then in the same reply write the new scene from its direction (the turn context gives it) as far as that direction says to go. The picture on screen changes at that line.`,
     `- If the player goes off-script, improvise in character for up to ${manifest.maxImprovTurns} turns with \`improv=true\` (keeping the current beat ID, or setting \`bg=none\` if they go somewhere unmapped), then steer naturally back to the next time-of-day anchor.`,
     manifest.workModeHandoff
       ? `- If the player persistently rejects the main scenario or pushes far off-rail, set \`diverge=true\` and gently mention in a brief out-of-character closing note that they can switch to **Work mode** to design their own custom scenario in \`data/stories/\`.`
@@ -804,13 +832,13 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
   ].join("\n");
 }
 
-export function buildStoryTurnContext(manifest: StoryManifest, state: StorySaveState, isOpening: boolean): string {
+export function buildStoryTurnContext(manifest: StoryManifest, state: StorySaveState, isOpening: boolean, cutIn = false): string {
   const beat = manifest.beats.find((b) => b.id === state.beatId) ?? manifest.beats[0];
   const open = openBranches(beat, state);
   const branches = beat.ending
     ? `  (Ending beat — bring the scene to a close that fits it and include ending=${beat.ending.id})`
     : open.length
-      ? open.map((br, i) => `  - choice=${i + 1}: if the player's action matches "${br.intent}" -> beat=${br.nextBeat}`).join("\n")
+      ? open.map((br, i) => `  - choice=${i + 1}: only if the player does this: "${br.intent}" -> beat=${br.nextBeat}`).join("\n")
       : "  (No choice is open: improvise in this beat.)";
   const anytime = openAnytimeEndings(manifest, beat, state);
   const anytimeLines = anytime.length
@@ -848,10 +876,12 @@ export function buildStoryTurnContext(manifest: StoryManifest, state: StorySaveS
     `Current Beat: ${beat.id} (${whenLabel(beat)} · ${beat.timeOfDay} · ${state.locationName})`,
     isOpening ? `Scene Direction: ${beat.direction}` : `Direction of this scene (it is already on screen; do not write it again): ${beat.direction}`,
     `${manifest.affectionLabel}: ${affLine} | Flags: ${flagsLine} | Improv turns on this beat: ${state.improvTurns}/${manifest.maxImprovTurns}${manifest.workModeHandoff ? ` | Divergence: ${state.divergenceScore}/${manifest.divergenceThreshold}` : ""}`,
-    `Open choices from this beat:`,
-    branches,
-    ...anytimeLines,
-    ...nextLines,
+    // A line typed before the scene had finished: it is answered, and the story stays where it is.
+    ...(cutIn
+      ? [
+          `${state.protagonistName} cut in before this scene had finished. React to what they just said or did, improvising in this scene, then steer back to the moment it was leading to and stop there. No choice is open in this reply: no choice=, no beat=, no [scene].`,
+        ]
+      : [`Open choices from this beat:`, branches, ...anytimeLines, ...nextLines]),
     isOpening ? `Begin the story now at "${beat.id}" with a vivid, grounded opening scene and wait for ${state.protagonistName}'s response.` : "",
     recent,
     // Last, because it is the line a small model still has in mind when it starts writing.

@@ -13,6 +13,7 @@ import {
   loadSaveFile,
   loadStory,
   parseStoryOutput,
+  splitScene,
   resolveStoryBgPath,
   resolveStoryEndingPath,
   resolveStoryScenePath,
@@ -93,6 +94,8 @@ export interface StoryClientState {
   sceneImageUrl: string | null;
   /** Which paragraphs of the newest scene have a picture (-1 the last one): the characters show on every other. */
   sceneShots: Array<{ at: number; url: string }>;
+  /** The stage as it was before the newest reply moved on, shown until the reader reaches paragraph `at` of that reply. */
+  before?: { at: number; day: number; when: string; timeOfDay: string; locationName: string; bgUrl: string | null; bgPlaceholder: string | null; cast: StorySpriteView[] };
   turns: StorySaveState["turns"];
   busy: boolean;
   slots: ReturnType<typeof listSaveSlots>;
@@ -163,6 +166,10 @@ export function createStoryService(deps: StoryServiceDeps) {
   let provider: Provider | null = null;
   let busy = false;
   let rawBuffer = "";
+  /** The stage as it was before the newest reply moved on, for the page to show until its reader gets there. Not saved. */
+  let arrival: { turn: number; at: number; stage: StorySaveState } | null = null;
+  /** Whether the reply being written answers a line typed before the scene had finished: it cannot move the story. */
+  let cutIn = false;
   /** Which request is current. Anything a brain says about an earlier one (stopped, replaced, closed) is ignored. */
   let request = 0;
 
@@ -178,21 +185,23 @@ export function createStoryService(deps: StoryServiceDeps) {
     rawBuffer = "";
   }
 
-  function toClientState(): StoryClientState | null {
-    if (!manifest || !state) return null;
-    const bgPath = state.bg ? resolveStoryBgPath(manifest.id, state.bg, deps.bundledStoriesDir, deps.userStoriesDir) : null;
-    const bgUrl = bgPath && state.bg ? `/story-bg/${encodeURIComponent(manifest.id)}/${encodeURIComponent(state.bg)}` : null;
-    const loc = manifest.locations[state.locationId];
+  /** What the stage shows for a state of the story: where it is and who is there. */
+  function stageView(at: StorySaveState) {
+    const state = at;
+    const story = manifest!;
+    const bgPath = state.bg ? resolveStoryBgPath(story.id, state.bg, deps.bundledStoriesDir, deps.userStoriesDir) : null;
+    const bgUrl = bgPath && state.bg ? `/story-bg/${encodeURIComponent(story.id)}/${encodeURIComponent(state.bg)}` : null;
+    const loc = story.locations[state.locationId];
     const bgPlaceholder = !bgUrl && state.bg ? (loc?.placeholderGradient ?? null) : null;
     const cast: StorySpriteView[] = state.cast.map((m) => {
-      const char = manifest!.characters.find((c) => c.id === m.id);
+      const char = story.characters.find((c) => c.id === m.id);
       const pack = char?.pack ?? "";
       // The story's own sprites first (the scene's look of the character, else their own); a picture pack only for one the story has none for.
       const ownSprites = (folder: string) =>
         animationUrls(
           m.emotion,
-          (stem) => resolveStorySpritePath(manifest!.id, folder, stem, deps.bundledStoriesDir, deps.userStoriesDir) !== null,
-          (stem) => `/story-sprite/${encodeURIComponent(manifest!.id)}/${encodeURIComponent(folder)}/${encodeURIComponent(stem)}`,
+          (stem) => resolveStorySpritePath(story.id, folder, stem, deps.bundledStoriesDir, deps.userStoriesDir) !== null,
+          (stem) => `/story-sprite/${encodeURIComponent(story.id)}/${encodeURIComponent(folder)}/${encodeURIComponent(stem)}`,
         );
       const looked = m.look ? ownSprites(m.look) : NO_SPRITE;
       const own = looked.imageUrl ? looked : ownSprites(m.id);
@@ -202,10 +211,17 @@ export function createStoryService(deps: StoryServiceDeps) {
         name: char?.name ?? m.id,
         slot: m.slot,
         emotion: m.emotion,
-        speaking: state!.speaker === m.id,
+        speaking: state.speaker === m.id,
         ...anim,
       };
     });
+    return { day: state.day, when: whenLabel(state), timeOfDay: state.timeOfDay, locationName: state.locationName, bgUrl, bgPlaceholder, cast };
+  }
+
+  function toClientState(): StoryClientState | null {
+    if (!manifest || !state) return null;
+    const now = stageView(state);
+    const before = arrival && arrival.turn === state.turns.length - 1 ? { at: arrival.at, ...stageView(arrival.stage) } : undefined;
     const protagonistImageUrl = resolveStoryProtagonistPath(manifest.id, deps.bundledStoriesDir, deps.userStoriesDir)
       ? `/story-protagonist/${encodeURIComponent(manifest.id)}`
       : resolvePackFrameUrl(manifest.protagonist.pack, "neutral", deps.userPacksDir, deps.bundledPacksDir);
@@ -238,13 +254,8 @@ export function createStoryService(deps: StoryServiceDeps) {
       protagonistImageUrl,
       iconImageUrl,
       beatId: state.beatId,
-      day: state.day,
-      when: whenLabel(state),
-      timeOfDay: state.timeOfDay,
-      locationName: state.locationName,
-      bgUrl,
-      bgPlaceholder,
-      cast,
+      ...now,
+      ...(before ? { before } : {}),
       speaker: state.speaker,
       speakerName: state.speakerName,
       emotion: state.emotion,
@@ -288,8 +299,20 @@ export function createStoryService(deps: StoryServiceDeps) {
       const finished = rawBuffer;
       rawBuffer = "";
       if (manifest && state && finished.trim()) {
-        const { text, update } = parseStoryOutput(finished);
+        const { text: reply, update, sceneAt } = parseStoryOutput(finished);
+        const prev = state;
+        // Cutting in is never a choice made: the character reacts where she is, whatever the tag says.
+        if (cutIn) Object.assign(update, { choice: undefined, beat: undefined, ending: undefined, improv: false, diverge: false });
         state = applyStoryUpdate(manifest, state, update);
+        let text = reply;
+        arrival = null;
+        if (text && state.beatId !== prev.beatId) {
+          const split = splitScene(text, sceneAt, `${whenLabel(state)} · ${state.timeOfDay} · ${state.locationName}`);
+          text = split.text;
+          const speaker = state.speaker;
+          const cast = prev.cast.map((m) => (m.id === speaker && update.emotion ? { ...m, emotion: update.emotion } : m));
+          arrival = { turn: state.turns.length, at: split.at, stage: { ...prev, speaker, cast } };
+        }
         if (text) {
           state.turns.push({
             role: "story",
@@ -349,12 +372,14 @@ export function createStoryService(deps: StoryServiceDeps) {
     const loaded = loadStory(storyId, deps.bundledStoriesDir, deps.userStoriesDir);
     if (!loaded) return { ok: false, error: `Story "${storyId}" was not found.` };
     resetProvider();
+    arrival = null;
     manifest = loaded.manifest;
     state = createInitialStoryState(manifest, protagonistName);
     writeSaveFile(deps.savesDir, manifest.id, "auto", state);
     busy = true;
     rawBuffer = "";
     emitState();
+    cutIn = false;
     ask(buildStoryTurnContext(manifest, state, true));
     return { ok: true };
   }
@@ -365,6 +390,7 @@ export function createStoryService(deps: StoryServiceDeps) {
     const saved = loadSaveFile(deps.savesDir, storyId, slot);
     if (!saved) return { ok: false, error: `Save "${slot}" was not found for "${storyId}".` };
     resetProvider();
+    arrival = null;
     manifest = loaded.manifest;
     state = saved;
     writeSaveFile(deps.savesDir, manifest.id, "auto", state);
@@ -372,7 +398,7 @@ export function createStoryService(deps: StoryServiceDeps) {
     return { ok: true };
   }
 
-  function send(playerText: string): { ok: true } | { ok: false; error: string } {
+  function send(playerText: string, interrupting = false): { ok: true } | { ok: false; error: string } {
     if (deps.isBasicMode()) {
       return { ok: false, error: "Story mode needs a real brain (Claude Code, Antigravity, Grok Build, opencode, or Ollama)." };
     }
@@ -381,7 +407,8 @@ export function createStoryService(deps: StoryServiceDeps) {
     const trimmed = playerText.trim();
     if (!trimmed) return { ok: false, error: "Type what you want to say or do." };
     // Built before the line joins the transcript, so the brain reads it once.
-    const ctx = buildStoryTurnContext(manifest, state, false);
+    const ctx = buildStoryTurnContext(manifest, state, false, interrupting);
+    cutIn = interrupting;
     state.turns.push({
       role: "player",
       speaker: "protagonist",

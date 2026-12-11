@@ -31,6 +31,14 @@ const storyUI = createStoryUI({
   send: (msg) => ws?.send(JSON.stringify(msg)),
   voice: () => voice, // made further down; asked for only when the story is read aloud
   page: (title) => attention.setPage(title),
+  brain: () => ({
+    value: $("provider").value,
+    options: [...$("provider").options].filter((o) => !o.hidden || o.selected).map((o) => ({ value: o.value, label: o.textContent ?? o.value })),
+  }),
+  setBrain: (value) => {
+    $("provider").value = value;
+    $("provider").dispatchEvent(new Event("change"));
+  },
   onExit: (target) => {
     document.body.classList.remove("in-story");
     storyUI.exit();
@@ -1470,6 +1478,7 @@ function handle(msg) {
       state = { ...state, ...msg };
       if (msg.mode === "work") wantWork = false;
       renderMode();
+      storyUI.brainChanged();
       renderAttachAvailability();
       syncNarrationMode();
       if (!onPhone && typeof msg.builtInBrowserOpen === "boolean") setStageViewForBrowser(msg.builtInBrowserOpen);
@@ -1566,6 +1575,7 @@ function handle(msg) {
       break;
     case "notice":
       addMsg("sys", msg.text);
+      storyUI.brainNotice(msg.text);
       break;
     case "lan-offer":
       askLan();
