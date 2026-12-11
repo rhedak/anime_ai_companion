@@ -1593,7 +1593,7 @@ export function createStoryUI(hooks) {
     input.value = "";
     streamingText = "";
     // Sent with paragraphs of the scene still to come: it cuts in. All of the scene then shows, from where the reader was.
-    const cutIn = Boolean(reader && !reader.done && reader.step < reader.parts.length - 1 && !voiceOn);
+    const cutIn = Boolean(reader && !reader.done && reader.step < reader.parts.length - 1);
     cutFrom = cutIn ? { storyId: String(state?.storyId || ""), turn: reader.count - 1, part: reader.step } : null;
     hooks.send({ type: "story-send", text, ...(cutIn ? { cutIn: true } : {}) });
   });
