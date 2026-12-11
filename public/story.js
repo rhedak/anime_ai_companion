@@ -266,8 +266,9 @@ export function createStoryUI(hooks) {
    * A passage longer than the text area is read a screen at a time: it starts at its first line and waits for Next (or a tap).
    * `start` is the turn it begins at, `pageTop` where the shown page begins in the text, `done` once its end has been shown.
    * With Auto on, `wait` is the seconds left before the text moves (null: not set yet) and `ending` says the end has had its time.
-   * The newest scene comes a paragraph at a time: `parts` are its paragraphs and `step` the last one shown.
-   * @type {{ storyId: string; key: string; count: number; start: number; live: boolean; done: boolean; pageTop: number | null; nextTop: number | null; wait: number | null; ending: boolean; step: number; parts: string[] } | null}
+   * The newest scene comes a paragraph at a time: `parts` are its paragraphs and `step` the last one shown, `paced` the
+   * characters of that one that were typed at the reading speed.
+   * @type {{ storyId: string; key: string; count: number; start: number; live: boolean; done: boolean; pageTop: number | null; nextTop: number | null; wait: number | null; ending: boolean; step: number; parts: string[]; paced: number } | null}
    */
   let reader = null;
   /** @type {HTMLElement | null} */
@@ -283,7 +284,7 @@ export function createStoryUI(hooks) {
   /** When Next last turned a page: the choices appear where it was, so a second tap right after must not pick one. */
   let pagedAt = 0;
 
-  /** Auto scrolls the unread text at a reading speed, in words a minute. Both are remembered. */
+  /** Auto types the text at a reading speed, in words a minute, and moves on a second later. Both are remembered. */
   let autoOn = false;
   let readingSpeed = 180;
   try {
@@ -301,20 +302,26 @@ export function createStoryUI(hooks) {
 
   const pixelsPerSecond = () => (wordHeight * readingSpeed) / 60;
 
+  /** Whether something is in the way of reading on: Auto waits, and so does its typing. */
+  const autoPaused = () => voiceOn || holding || textHidden || !textEl.clientHeight || [slotsDrawer, statusDrawer, optionsDrawer].some((drawer) => !drawer.hidden);
+
   function autoStep(now) {
     autoFrame = 0;
     if (!autoOn || !active || inPicker || !reader || reader.done) return;
     // Capped, so a tab that comes back after a while does not leap ahead; a slow frame rate still keeps pace.
     const seconds = Math.min(1, Math.max(0, now - autoLast) / 1000);
     autoLast = now;
-    const paused = voiceOn || holding || textHidden || !textEl.clientHeight || [slotsDrawer, statusDrawer, optionsDrawer].some((drawer) => !drawer.hidden);
-    if (!paused) {
+    const overflow = contentBottom() > textEl.scrollTop + textEl.clientHeight + 1;
+    // A paragraph that fits is read while it is typed, so nothing is counted until it is all there.
+    if (!autoPaused() && (overflow || !isTyping)) {
       const more = reader.step < reader.parts.length - 1;
       if (reader.wait === null) {
-        // A paragraph that fits gets the time it takes to read. A longer one is looked at, then scrolls: while it is
-        // being typed, as soon as it runs past the bottom.
-        const words = (reader.parts[reader.step] || "").split(/\s+/).length;
-        reader.wait = contentBottom() > textEl.scrollTop + textEl.clientHeight + 1 ? (isTyping ? Infinity : 2) : Math.max(1.5, (words * 60) / readingSpeed);
+        // A paragraph longer than the screen is looked at, then scrolls: while it is being typed, as soon as it runs
+        // past the bottom. One that fits gets the time to read what did not come at the reading speed.
+        const part = reader.parts[reader.step] || "";
+        const unread = part.split(/\s+/).length * Math.max(0, 1 - reader.paced / (part.length || 1));
+        const left = (unread * 60) / readingSpeed;
+        reader.wait = overflow ? (isTyping ? Infinity : 2) : reader.paced ? left : Math.max(1.5, left);
       }
       if (reader.wait === Infinity) {
         const typed = toType?.body.lastElementChild;
@@ -624,6 +631,7 @@ export function createStoryUI(hooks) {
     if (!reader || !stepBody) return;
     const had = reader.parts.slice(0, reader.step + 1).join("\n").length;
     reader.step++;
+    reader.paced = 0;
     const text = reader.parts.slice(0, reader.step + 1).join("\n");
     stopTypewriter();
     stepBody.style.minHeight = "";
@@ -653,8 +661,21 @@ export function createStoryUI(hooks) {
     renderVnText(body, text.slice(0, from));
     let pos = from;
     isTyping = true;
+    // With Auto on it types as fast as it is read, so that the pause after it can be short.
+    const perWord = (text.length - from) / (text.slice(from).split(/\s+/).filter(Boolean).length || 1);
+    let last = performance.now();
     typeTimer = window.setInterval(() => {
-      pos = Math.min(text.length, pos + 3);
+      const now = performance.now();
+      // Capped like the scrolling, so a tab that comes back after a while does not leap ahead.
+      const seconds = Math.min(1, (now - last) / 1000);
+      last = now;
+      let more = 3;
+      if (autoOn) {
+        if (autoPaused()) return;
+        more = Math.min(text.length - pos, (perWord * readingSpeed * seconds) / 60);
+        if (reader) reader.paced += more;
+      }
+      pos = Math.min(text.length, pos + more);
       const shown = text.slice(0, pos);
       renderVnText(body, pos < text.length ? closeOpenMarks(shown) : shown);
       if (pos >= text.length) stopTypewriter();
@@ -673,7 +694,7 @@ export function createStoryUI(hooks) {
       // It begins with what the player chose or said, when that is what led to it.
       let start = live ? count : count - 1;
       if (turns[start - 1]?.role === "player") start -= 1;
-      reader = { storyId, key, count, start, live, done: false, pageTop: null, nextTop: null, wait: null, ending: false, step: 0, parts: [] };
+      reader = { storyId, key, count, start, live, done: false, pageTop: null, nextTop: null, wait: null, ending: false, step: 0, parts: [], paced: 0 };
     } else if (reader?.live && !state?.busy && reader.storyId === storyId && count === reader.count + 1) {
       // The text that was streaming in is now a turn: the reader stays on the page they are on.
       reader.live = false;

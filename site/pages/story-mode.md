@@ -69,8 +69,8 @@ keeps sneaking out after being warned" }`); the beat must have an `ending`.
 
 ### A scene's own picture
 
-A new scene comes a paragraph at a time: **Next** (or a tap) brings the following one, and with **Auto** on it follows by itself once
-there has been time to read, plus a second. A paragraph can have an illustration of its own, a picture in the story's `scenes/` folder. It
+A new scene comes a paragraph at a time: **Next** (or a tap) brings the following one, and with **Auto** on the text is typed at your
+reading speed (set under Options) and the next one follows a second later. A paragraph can have an illustration of its own, a picture in the story's `scenes/` folder. It
 fades in over the characters for that paragraph and out again after it.
 
 A beat names its picture with `art`:
