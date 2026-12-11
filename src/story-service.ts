@@ -89,8 +89,8 @@ export interface StoryClientState {
   endingImageUrl: string | null;
   /** The current scene's own picture, if it has one for this route. */
   sceneImageUrl: string | null;
-  /** The player has not answered in this scene yet: the page shows the picture first. */
-  sceneImageFresh: boolean;
+  /** Which paragraphs of the newest scene have a picture (-1 the last one): the characters show on every other. */
+  sceneShots: Array<{ at: number; url: string }>;
   turns: StorySaveState["turns"];
   busy: boolean;
   slots: ReturnType<typeof listSaveSlots>;
@@ -249,7 +249,9 @@ export function createStoryService(deps: StoryServiceDeps) {
       ending: state.ending,
       endingImageUrl,
       sceneImageUrl,
-      sceneImageFresh: justArrived(state.turns, state.beatId),
+      // What the brain writes cannot be matched to a paragraph, so the picture goes with the last one of a scene's opening: the
+      // moment it stops at. A reply to the player has none.
+      sceneShots: sceneImageUrl && justArrived(state.turns, state.beatId) ? [{ at: -1, url: sceneImageUrl }] : [],
       turns: state.turns,
       busy,
       slots: listSaveSlots(deps.savesDir, manifest.id),

@@ -83,6 +83,32 @@ export function beatArt(beat, state) {
 }
 
 /**
+ * The paragraphs of a story text, as the page shows them and steps through them: every line with something on it.
+ * @param {string} text
+ */
+export function paragraphs(text) {
+  return String(text || "").split("\n").filter((line) => line.trim());
+}
+
+/**
+ * Takes the `[picture name]` marks off a written-out scene. A mark at the start of a paragraph gives that paragraph its picture.
+ * @param {string} text
+ * @returns {{ text: string; marks: Array<{ at: number; id: string }> }}
+ */
+export function takePictures(text) {
+  const marks = [];
+  const lines = [];
+  for (const line of paragraphs(text)) {
+    const mark = /^\s*\[picture ([a-z0-9][a-z0-9_-]{0,47})\]\s*/i.exec(line);
+    const rest = mark ? line.slice(mark[0].length) : line;
+    if (!rest.trim()) continue;
+    if (mark) marks.push({ at: lines.length, id: mark[1].toLowerCase() });
+    lines.push(rest);
+  }
+  return { text: lines.join("\n\n"), marks };
+}
+
+/**
  * Whether the player has not answered in the current scene yet: no line of theirs since the story entered it.
  * @param {Array<{ role: string; beatId: string }>} turns
  * @param {string} beatId

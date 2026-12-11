@@ -69,9 +69,11 @@ keeps sneaking out after being warned" }`); the beat must have an `ending`.
 
 ### A scene's own picture
 
-A beat can have an illustration of its own, `art`, a picture in the story's `scenes/` folder. It is shown in place of the characters when
-the story enters the scene, and gives way to them once you have answered; the button at the top swaps between the two for as long as the
-scene lasts.
+A new scene comes a paragraph at a time: **Next** (or a tap) brings the following one, and with **Auto** on it follows by itself once
+there has been time to read, plus a second. A paragraph can have an illustration of its own, a picture in the story's `scenes/` folder. It
+fades in over the characters for that paragraph and out again after it.
+
+A beat names its picture with `art`:
 
 ```json
 "art": "troll"
@@ -80,6 +82,20 @@ scene lasts.
 
 `variants` are tried in order and the first whose `requires` holds gives the picture, so it can follow earlier choices. An empty `id` is no
 picture on that route, for one that would show someone who is not there. Draw the moment before the player's choice, not its outcome.
+
+With a brain, what is written cannot be matched to a paragraph in advance, so `art` comes with the **last** paragraph of the reply that
+opens the scene, the moment it stops at. Your own lines are answered with the characters on screen; the button at the top brings the
+picture back.
+
+In a written-out `script` (below) you say where each picture goes, with a mark at the start of the paragraph:
+
+```json
+"script": { "text": "*You run, and a door gives way.*\n\n[picture three-headed-dog] *An enormous dog fills the room.*\n\n**Hermione:** \"Did you see?\"" }
+```
+
+A marked paragraph shows that picture, an unmarked one the characters; two marked alike in a row keep it up. Marks work in `variants` and
+`also` lines too, and are never shown. A script without any gets `art` on its last paragraph. An ending's illustration comes with the last
+paragraph of its scene.
 
 ### Playing without a brain
 

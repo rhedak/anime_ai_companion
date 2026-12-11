@@ -25,9 +25,11 @@ The format and the engine are documented: `site/pages/story-mode.md` ("Your own 
    puts it first). Say what the brain should remember in the beat's `direction`: the app ignores `script`. The brain gets a beat's
    `direction` in the reply that opens the scene and again in the reply that answers the player there, so write both
    what happens and where it stops.
-3. A scene can have a picture (`"art"`, a file in `scenes/`), shown when the story enters it. Draw the moment before the
-   choice, and give the routes where it would be wrong their own (`art.variants`, an empty `id` for none); a person who may
-   not be there is the usual reason. `make-story-art` has the sources.
+3. A scene can have pictures (files in `scenes/`). The demo and the page step through a scene a paragraph at a time: put
+   `[picture name]` at the start of each paragraph the picture shows, in `text`, `variants` and `also`, and nowhere it would
+   give something away. Set the beat's `"art"` too: the full app shows it on the last paragraph of the scene the brain
+   writes. Draw the moment before the choice, and give the routes where it would be wrong their own (`art.variants`, an
+   empty `id` for none); a person who may not be there is the usual reason. `make-story-art` has the sources.
 4. Check every path:
 
    ```bash

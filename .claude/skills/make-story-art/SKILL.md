@@ -13,7 +13,7 @@ The engine needs no work for any of these: a file with the right name is picked 
 | `protagonist.webp` | 384 × 384 | a bust |
 | `backgrounds/<place id>.webp` | 1600 × 900 | the page crops to a phone's screen by itself; keep the subject in the middle |
 | `endings/<ending id>.webp` | 1050 × 1400 | replaces the sprites at that ending; also behind the credits, cropped on a wide screen |
-| `scenes/<name>.webp` | any shape, at most 1600 | a beat's `art`: replaces the sprites until the player answers. `places` keeps the shape, so a comic panel is not cut |
+| `scenes/<name>.webp` | any shape, at most 1600 | a beat's `art` and `[picture …]` marks: fades in over the sprites. `places` keeps the shape, so a comic panel is not cut |
 
 A fan story's pictures never go into this repository (see `AGENTS.md`): they live in the packs repository,
 `../anime_ai_companion-packs`, the story in `stories-src/<id>/` and **everything it is made from** in

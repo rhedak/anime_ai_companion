@@ -4,6 +4,7 @@
  */
 
 import { closeOpenMarks } from "./narration.js";
+import { paragraphs } from "./story-rules.js";
 import { RATES } from "./speech.js";
 
 /** @param {string} id */
@@ -76,7 +77,6 @@ export function createStoryUI(hooks) {
   const stage = el("story-stage");
   const bgEl = el("story-bg");
   const cgWrap = el("story-cg");
-  const cgImg = /** @type {HTMLImageElement} */ (el("story-cg-img"));
   const spritesEl = el("story-sprites");
   const hudEl = el("story-hud");
   const textEl = el("story-text");
@@ -266,13 +266,19 @@ export function createStoryUI(hooks) {
    * A passage longer than the text area is read a screen at a time: it starts at its first line and waits for Next (or a tap).
    * `start` is the turn it begins at, `pageTop` where the shown page begins in the text, `done` once its end has been shown.
    * With Auto on, `wait` is the seconds left before the text moves (null: not set yet) and `ending` says the end has had its time.
-   * @type {{ storyId: string; key: string; count: number; start: number; live: boolean; done: boolean; pageTop: number | null; nextTop: number | null; wait: number | null; ending: boolean } | null}
+   * The newest scene comes a paragraph at a time: `parts` are its paragraphs and `step` the last one shown.
+   * @type {{ storyId: string; key: string; count: number; start: number; live: boolean; done: boolean; pageTop: number | null; nextTop: number | null; wait: number | null; ending: boolean; step: number; parts: string[] } | null}
    */
   let reader = null;
   /** @type {HTMLElement | null} */
   let readerStartEl = null;
-  /** @type {{ body: HTMLElement; text: string } | null} */
+  /** @type {{ body: HTMLElement; text: string; from: number } | null} */
   let toType = null;
+  /** Where the newest scene's paragraphs are written, while it is being stepped through. */
+  let stepBody = /** @type {HTMLElement | null} */ (null);
+  /** Room under the text, so a page can start at its first line while its paragraphs are still coming. */
+  const spacer = document.createElement("div");
+  spacer.className = "story-spacer";
   let readerWidth = 0;
   /** When Next last turned a page: the choices appear where it was, so a second tap right after must not pick one. */
   let pagedAt = 0;
@@ -303,19 +309,33 @@ export function createStoryUI(hooks) {
     autoLast = now;
     const paused = voiceOn || holding || textHidden || !textEl.clientHeight || [slotsDrawer, statusDrawer, optionsDrawer].some((drawer) => !drawer.hidden);
     if (!paused) {
-      // A page that appears whole gets a short look first. Text being typed moves as soon as it runs past the bottom.
-      if (reader.wait === null) reader.wait = isTyping ? Infinity : 2;
+      const more = reader.step < reader.parts.length - 1;
+      if (reader.wait === null) {
+        // A paragraph that fits gets the time it takes to read. A longer one is looked at, then scrolls: while it is
+        // being typed, as soon as it runs past the bottom.
+        const words = (reader.parts[reader.step] || "").split(/\s+/).length;
+        reader.wait = contentBottom() > textEl.scrollTop + textEl.clientHeight + 1 ? (isTyping ? Infinity : 2) : Math.max(1.5, (words * 60) / readingSpeed);
+      }
       if (reader.wait === Infinity) {
         const typed = toType?.body.lastElementChild;
         if (!isTyping || (typed && typed.getBoundingClientRect().bottom > textEl.getBoundingClientRect().bottom)) reader.wait = 0;
       }
       if (Math.abs(textEl.scrollTop - autoPos) > 2) autoPos = textEl.scrollTop;
       if (reader.wait > 0) reader.wait -= seconds;
-      else if (textEl.scrollTop + textEl.clientHeight < textEl.scrollHeight - 1) {
+      else if (textEl.scrollTop + textEl.clientHeight < contentBottom() - 1) {
         autoPos += pixelsPerSecond() * seconds;
         textEl.scrollTop = autoPos;
         reader.pageTop = textEl.scrollTop + (parseFloat(getComputedStyle(textEl).paddingTop) || 0);
         reader.ending = false;
+      } else if (more) {
+        // The end of this paragraph: a second, then the next.
+        if (!reader.ending) {
+          reader.ending = true;
+          reader.wait = 1;
+        } else {
+          nextPage();
+          return; // laying out the new one has asked for the next frame
+        }
       } else if (!reader.live) {
         // The bottom of the text has had no time yet: give it some before the choices push in.
         if (!reader.ending) {
@@ -377,9 +397,9 @@ export function createStoryUI(hooks) {
       const name = Object.keys(pitches).find((full) => full === label || full.split(" ").includes(label));
       return Math.min(1.5, Math.max(0.5, Number(name ? pitches[name] : 1) || 1));
     };
-    /** @type {{ node: Node; from: number; to: number; text: string; pitch: number }[]} */
+    /** @type {{ node: Node; from: number; to: number; text: string; pitch: number; part: number }[]} */
     const list = [];
-    for (const line of body?.children || []) {
+    for (const [index, line] of [...(body?.children || [])].entries()) {
       let who = "";
       for (const part of line.childNodes) {
         if (part.nodeName === "STRONG") {
@@ -393,7 +413,7 @@ export function createStoryUI(hooks) {
           const text = match[0].trim();
           if (!/[\p{L}\p{N}]/u.test(text)) continue;
           const from = match.index + match[0].indexOf(text);
-          list.push({ node: /** @type {Node} */ (node), from, to: from + text.length, text, pitch });
+          list.push({ node: /** @type {Node} */ (node), from, to: from + text.length, text, pitch, part: index });
         }
       }
     }
@@ -432,6 +452,11 @@ export function createStoryUI(hooks) {
     if (!voiceOn || !active || inPicker) return;
     const sentence = sentences()[index];
     if (!sentence) {
+      if (reader && !reader.done && reader.step < reader.parts.length - 1) {
+        stepOn();
+        layoutReader();
+        return speakFrom(index);
+      }
       speaking = false;
       if (reader && !reader.done) {
         reader.done = true;
@@ -460,7 +485,8 @@ export function createStoryUI(hooks) {
   /** The first sentence on the page being shown, or the first of all once the passage's end is up. */
   function firstOnPage() {
     if (!reader || reader.done || reader.pageTop === null) return 0;
-    const index = sentences().findIndex((sentence) => placeOf(sentence).top >= reader.pageTop - 2);
+    const step = reader.parts.length ? reader.step : 0;
+    const index = sentences().findIndex((sentence) => sentence.part >= step && placeOf(sentence).top >= reader.pageTop - 2);
     return Math.max(0, index);
   }
 
@@ -500,12 +526,22 @@ export function createStoryUI(hooks) {
     return lines.sort((a, b) => a.top - b.top);
   }
 
+  const topOf = (node) => node.getBoundingClientRect().top - (textEl.getBoundingClientRect().top - textEl.scrollTop);
+
+  /** How far down the writing goes, without the room kept under it. */
+  function contentBottom() {
+    const room = spacer.isConnected ? spacer.offsetHeight + (parseFloat(getComputedStyle(textEl).rowGap) || 0) : 0;
+    return textEl.scrollHeight - room;
+  }
+
   /** Shows the page the reader is on. The choices wait until the passage's end fits on screen with them. */
   function layoutReader() {
     const composer = choicesEl.parentElement;
     composer?.classList.remove("reading");
     nextBtn.hidden = true;
     textEl.style.clipPath = "";
+    spacer.remove();
+    showArt();
     if (textHidden || !textEl.clientHeight) return;
     if (!reader || reader.done) {
       textEl.scrollTop = textEl.scrollHeight;
@@ -513,14 +549,13 @@ export function createStoryUI(hooks) {
     }
     readerWidth = textEl.clientWidth;
     const pad = parseFloat(getComputedStyle(textEl).paddingTop) || 0;
-    if (reader.pageTop === null) {
-      const base = textEl.getBoundingClientRect().top - textEl.scrollTop;
-      reader.pageTop = reader.start > 0 && readerStartEl ? readerStartEl.getBoundingClientRect().top - base : 0;
-    }
-    const from = Math.max(0, reader.pageTop - pad);
-    if (textEl.scrollHeight - from <= textEl.clientHeight + 2) {
-      if (!reader.live) reader.done = true;
+    if (reader.pageTop === null) reader.pageTop = reader.start > 0 && readerStartEl ? topOf(readerStartEl) : 0;
+    let from = Math.max(0, reader.pageTop - pad);
+    const more = reader.step < reader.parts.length - 1;
+    if (!more && !reader.live && textEl.scrollHeight - from <= textEl.clientHeight + 2) {
+      reader.done = true;
       textEl.scrollTop = textEl.scrollHeight;
+      showArt();
       return;
     }
     composer?.classList.add("reading");
@@ -528,6 +563,22 @@ export function createStoryUI(hooks) {
     if (!isTyping) {
       const words = textEl.textContent?.trim().split(/\s+/).length || 1;
       wordHeight = textEl.scrollHeight / words;
+    }
+    // A paragraph that does not fit under the ones before it starts a page of its own.
+    const part = reader.step > 0 ? stepBody?.children[reader.step] : null;
+    if (part && textEl.scrollHeight - from > textEl.clientHeight + 2 && topOf(part) - pad > from + 1) {
+      reader.pageTop = topOf(part);
+      from = Math.max(0, reader.pageTop - pad);
+    }
+    if (textEl.scrollHeight - from <= textEl.clientHeight + 2) {
+      // The page holds all there is so far: room is kept under it, so it starts where it did and fills downward.
+      spacer.style.height = `${Math.max(0, from + textEl.clientHeight - textEl.scrollHeight)}px`;
+      textEl.appendChild(spacer);
+      textEl.scrollTop = from;
+      reader.nextTop = null;
+      if (reader.live && !more) nextBtn.hidden = true;
+      autoRun();
+      return;
     }
     textEl.scrollTop = from;
     const limit = textEl.scrollTop + textEl.clientHeight;
@@ -539,7 +590,7 @@ export function createStoryUI(hooks) {
     } else {
       reader.nextTop = cut ? textEl.scrollTop + textEl.clientHeight : null;
     }
-    if (reader.live && reader.nextTop === null) nextBtn.hidden = true;
+    if (reader.live && reader.nextTop === null && !more) nextBtn.hidden = true;
     autoRun();
   }
 
@@ -558,9 +609,26 @@ export function createStoryUI(hooks) {
     if (reader.done) return;
     reader.wait = null;
     reader.ending = false;
-    if (reader.nextTop === null) reader.done = !reader.live;
-    else reader.pageTop = reader.nextTop;
+    let stepped = false;
+    if (reader.nextTop !== null) reader.pageTop = reader.nextTop;
+    else if (reader.step < reader.parts.length - 1) {
+      stepOn();
+      stepped = true;
+    } else reader.done = !reader.live;
     layoutReader();
+    if (stepped && !voiceOn) typeOut();
+  }
+
+  /** Brings in the next paragraph of the newest scene. It is written whole, so it can be laid out before it is typed. */
+  function stepOn() {
+    if (!reader || !stepBody) return;
+    const had = reader.parts.slice(0, reader.step + 1).join("\n").length;
+    reader.step++;
+    const text = reader.parts.slice(0, reader.step + 1).join("\n");
+    stopTypewriter();
+    stepBody.style.minHeight = "";
+    renderVnText(stepBody, text);
+    toType = { body: stepBody, text, from: had + 1 };
   }
 
   /** Next, or a tap on the text: fills a page that is still typing, and turns one that is full. */
@@ -580,10 +648,10 @@ export function createStoryUI(hooks) {
   /** The newest scene text types itself out, in the room it will take, so the page does not move under the reader. */
   function typeOut() {
     if (!toType) return;
-    const { body, text } = toType;
+    const { body, text, from } = toType;
     if (body.offsetHeight) body.style.minHeight = `${body.offsetHeight}px`;
-    renderVnText(body, "");
-    let pos = 0;
+    renderVnText(body, text.slice(0, from));
+    let pos = from;
     isTyping = true;
     typeTimer = window.setInterval(() => {
       pos = Math.min(text.length, pos + 3);
@@ -605,7 +673,7 @@ export function createStoryUI(hooks) {
       // It begins with what the player chose or said, when that is what led to it.
       let start = live ? count : count - 1;
       if (turns[start - 1]?.role === "player") start -= 1;
-      reader = { storyId, key, count, start, live, done: false, pageTop: null, nextTop: null, wait: null, ending: false };
+      reader = { storyId, key, count, start, live, done: false, pageTop: null, nextTop: null, wait: null, ending: false, step: 0, parts: [] };
     } else if (reader?.live && !state?.busy && reader.storyId === storyId && count === reader.count + 1) {
       // The text that was streaming in is now a turn: the reader stays on the page they are on.
       reader.live = false;
@@ -616,10 +684,20 @@ export function createStoryUI(hooks) {
     }
   }
 
+  /** The newest scene as far as the reader has got, kept so that Next can add to it. */
+  function reached(body, text) {
+    if (!reader) return text;
+    stepBody = body;
+    reader.parts = paragraphs(text);
+    reader.step = Math.max(0, Math.min(reader.step, reader.parts.length - 1));
+    return reader.done ? text : reader.parts.slice(0, reader.step + 1).join("\n");
+  }
+
   function renderStoryFeed(liveDelta = "", animateLatest = false) {
     stopTypewriter();
     toType = null;
     readerStartEl = null;
+    stepBody = null;
     syncLoading();
     textEl.replaceChildren();
     const turns = Array.isArray(state?.turns) ? state.turns : [];
@@ -654,8 +732,10 @@ export function createStoryUI(hooks) {
       who.textContent = turn.speakerName || (turn.role === "player" ? state.protagonistName : "Narrator");
       const body = document.createElement("div");
       body.className = "story-entry-body";
-      renderVnText(body, turn.text);
-      if (animateLatest && i === turns.length - 1 && turn.role === "story" && !state?.busy) toType = { body, text: turn.text };
+      const newest = i === turns.length - 1 && turn.role === "story" && !(state?.busy && liveDelta);
+      const text = newest ? reached(body, turn.text) : turn.text;
+      renderVnText(body, text);
+      if (animateLatest && newest && !state?.busy) toType = { body, text, from: 0 };
       entry.append(who, body);
       textEl.appendChild(entry);
       if (i === reader?.start) readerStartEl = divider || entry;
@@ -668,7 +748,7 @@ export function createStoryUI(hooks) {
       who.textContent = state.speakerName || "Narrator";
       const body = document.createElement("div");
       body.className = "story-entry-body";
-      renderVnText(body, closeOpenMarks(liveDelta));
+      renderVnText(body, closeOpenMarks(reached(body, liveDelta)));
       entry.append(who, body);
       textEl.appendChild(entry);
       if (reader && reader.start >= turns.length) readerStartEl = entry;
@@ -964,9 +1044,68 @@ export function createStoryUI(hooks) {
     if (!hidden) layoutReader();
   }
 
-  /** Whether the scene's picture or the characters are showing, where the player swapped them: for one scene, until their next line. */
+  /** Whether the picture or the characters are showing, where the player swapped them: for one paragraph. */
   let pictureChoice = /** @type {boolean | null} */ (null);
   let pictureKey = "";
+  /** The picture on show or on its way ("" for the characters). */
+  let shownPicture = "";
+
+  /**
+   * Which of the picture and the characters goes with the paragraph being read. A scene's opening has its pictures on the
+   * paragraphs they show, an ending its illustration on the last one; everything else, a reply being written too, has the
+   * characters.
+   */
+  function showArt() {
+    if (!state) return;
+    const turns = Array.isArray(state.turns) ? state.turns : [];
+    const stepping = Boolean(reader && !reader.done && reader.parts.length);
+    const count = reader?.parts.length || paragraphs(turns.at(-1)?.text).length;
+    const index = stepping ? reader.step : count - 1;
+    const writing = Boolean(state.busy || reader?.live);
+    const ending = !writing && state.ending && state.endingImageUrl ? state.endingImageUrl : null;
+    const shot = writing ? null : (state.sceneShots || []).find((s) => (s.at < 0 ? count - 1 : s.at) === index)?.url;
+    const own = (index === count - 1 ? ending : null) ?? shot ?? null;
+    // Another picture can be asked for once the whole passage is up, so that none is given away early.
+    const spare = stepping || writing ? null : (ending ?? state.sceneImageUrl ?? null);
+    const key = `${state.storyId}/${turns.length}/${index}`;
+    if (key !== pictureKey) [pictureKey, pictureChoice] = [key, null];
+    const picture = pictureChoice === false ? null : (own ?? (pictureChoice ? spare : null));
+    const swap = el("story-toggle-picture");
+    swap.hidden = !(own || spare);
+    swap.textContent = picture ? "Show characters" : "Show picture";
+    showPicture(picture || "", picture === ending && ending ? state.ending.title || "Ending illustration" : state.locationName || "Scene illustration", picture !== ending);
+  }
+
+  /** Fades from what is showing to a picture, or back to the characters. */
+  function showPicture(url, alt, wide) {
+    if (url === shownPicture) return;
+    shownPicture = url;
+    const clear = () => {
+      for (const old of cgWrap.querySelectorAll("img:not(.leaving)")) {
+        old.classList.add("leaving");
+        setTimeout(() => old.remove(), 500);
+      }
+    };
+    if (!url) {
+      cgWrap.classList.add("off");
+      spritesEl.classList.remove("off");
+      clear();
+      return;
+    }
+    const img = document.createElement("img");
+    img.src = url;
+    img.alt = alt;
+    // Swapped in once it has arrived, so the characters do not leave an empty stage behind them.
+    const bring = () => {
+      if (shownPicture !== url) return;
+      clear();
+      cgWrap.classList.toggle("scene", wide);
+      cgWrap.appendChild(img);
+      cgWrap.classList.remove("off");
+      spritesEl.classList.add("off");
+    };
+    img.decode().then(bring, bring);
+  }
 
   function renderStage() {
     if (!state) return;
@@ -985,56 +1124,37 @@ export function createStoryUI(hooks) {
       bgEl.classList.remove("has-bg");
     }
 
-    // A key illustration replaces the sprites: an ending's, or the current scene's, which gives way once the player has answered.
+    // The characters are always set out; a picture, when there is one for the paragraph being read, covers them (showArt).
     stopAnimations();
-    const key = `${state.storyId}/${state.beatId}/${state.sceneImageFresh}`;
-    if (key !== pictureKey) [pictureKey, pictureChoice] = [key, null];
-    const ending = state.ending && state.endingImageUrl ? state.endingImageUrl : null;
-    const scene = !ending && state.sceneImageUrl ? state.sceneImageUrl : null;
-    const showScene = Boolean(scene && (pictureChoice ?? state.sceneImageFresh));
-    const swap = el("story-toggle-picture");
-    swap.hidden = !scene;
-    swap.textContent = showScene ? "Show characters" : "Show picture";
-    const picture = ending ?? (showScene ? scene : null);
-    if (picture) {
-      // Setting the same address again would not reload it, so a redraw leaves the picture as it is.
-      if (cgImg.getAttribute("src") !== picture) cgImg.src = picture;
-      cgImg.alt = ending ? state.ending.title || "Ending illustration" : state.locationName || "Scene illustration";
-      cgWrap.classList.toggle("scene", !ending);
-      cgWrap.hidden = false;
-      spritesEl.hidden = true;
-    } else {
-      cgWrap.hidden = true;
-      spritesEl.hidden = false;
-      spritesEl.replaceChildren();
-      const cast = Array.isArray(state.cast) ? state.cast : [];
-      for (const member of cast) {
-        const wrap = document.createElement("div");
-        wrap.className = `story-sprite slot-${member.slot}${member.speaking ? " speaking" : " dimmed"}`;
-        if (member.imageUrl) {
-          const img = document.createElement("img");
-          img.src = member.imageUrl;
-          img.alt = `${member.name} (${member.emotion})`;
-          wrap.appendChild(img);
-          activeSprites.push({
-            img,
-            baseUrl: member.imageUrl,
-            blinkUrl: member.blinkUrl || null,
-            talkUrls: Array.isArray(member.talkUrls) ? member.talkUrls : [],
-            altUrl: member.altUrl || null,
-            speaking: Boolean(member.speaking),
-          });
-        } else {
-          const badge = document.createElement("div");
-          badge.className = "story-sprite-fallback";
-          badge.textContent = member.name;
-          wrap.appendChild(badge);
-        }
-        spritesEl.appendChild(wrap);
+    for (const url of [state.endingImageUrl, ...(state.sceneShots || []).map((s) => s.url)]) if (url) new Image().src = url;
+    spritesEl.replaceChildren();
+    const cast = Array.isArray(state.cast) ? state.cast : [];
+    for (const member of cast) {
+      const wrap = document.createElement("div");
+      wrap.className = `story-sprite slot-${member.slot}${member.speaking ? " speaking" : " dimmed"}`;
+      if (member.imageUrl) {
+        const img = document.createElement("img");
+        img.src = member.imageUrl;
+        img.alt = `${member.name} (${member.emotion})`;
+        wrap.appendChild(img);
+        activeSprites.push({
+          img,
+          baseUrl: member.imageUrl,
+          blinkUrl: member.blinkUrl || null,
+          talkUrls: Array.isArray(member.talkUrls) ? member.talkUrls : [],
+          altUrl: member.altUrl || null,
+          speaking: Boolean(member.speaking),
+        });
+      } else {
+        const badge = document.createElement("div");
+        badge.className = "story-sprite-fallback";
+        badge.textContent = member.name;
+        wrap.appendChild(badge);
       }
-      frameSprites();
-      startSpriteAnimations();
+      spritesEl.appendChild(wrap);
     }
+    frameSprites();
+    startSpriteAnimations();
 
     // The player bar below the choices: portrait (a silhouette when the pack is not installed), name, and in the demo its note.
     protagLabel.textContent = state.protagonistName;
@@ -1270,7 +1390,7 @@ export function createStoryUI(hooks) {
     }, { passive: true });
   }
   textEl.addEventListener("scroll", () => {
-    if (!byHand || !reader || reader.done || reader.live || nextBtn.hidden) return;
+    if (!byHand || !reader || reader.done || reader.live || nextBtn.hidden || reader.step < reader.parts.length - 1) return;
     if (textEl.scrollTop + textEl.clientHeight < textEl.scrollHeight - 4) return;
     byHand = false;
     reader.done = true;
@@ -1289,7 +1409,7 @@ export function createStoryUI(hooks) {
   el("story-toggle-text").addEventListener("click", () => setTextHidden(!textHidden));
   el("story-toggle-picture").addEventListener("click", () => {
     pictureChoice = el("story-toggle-picture").textContent === "Show picture";
-    renderStage();
+    showArt();
   });
   // With the text away, a tap anywhere on the picture brings it back.
   stage.addEventListener("click", (event) => {

@@ -4,7 +4,7 @@
  * handcrafted beat prose + clickable choices, and persists saves in localStorage.
  */
 
-import { beatArt, beatScript, justArrived, openBranches, whenLabel } from "../public/story-rules.js";
+import { beatArt, beatScript, justArrived, openBranches, whenLabel, takePictures } from "../public/story-rules.js";
 import { PACKS_SITE } from "./remote-packs.js";
 
 const DOWNLOAD_URL = "https://rhedak.github.io/anime_ai_companion/download.html";
@@ -448,7 +448,7 @@ export function createDemoStory({
     const emotion = script?.emotion ?? beat.cast[0]?.emotion ?? "neutral";
     const char = manifest.characters.find((c) => c.id === speaker);
     const speakerName = char ? char.name : speaker === "protagonist" ? protagonistName : "Narrator";
-    const text = (script?.text ?? beat.summary).replaceAll("{name}", protagonistName);
+    const { text, marks } = takePictures((script?.text ?? beat.summary).replaceAll("{name}", protagonistName));
     const loc = manifest.locations[beat.locationId] ?? { name: beat.locationId };
     return {
       role: "story",
@@ -456,6 +456,7 @@ export function createDemoStory({
       speakerName,
       emotion,
       text,
+      ...(marks.length ? { art: marks } : {}),
       beatId: beat.id,
       day: beat.day,
       when: whenLabel(beat),
@@ -493,8 +494,13 @@ export function createDemoStory({
     const endingImageUrl =
       state.ending && ends.includes(state.ending.id) ? storyPicture(activeManifest.id, "endings", state.ending.id) : null;
     const artId = beatArt(beat, state);
-    const sceneImageUrl =
-      artId && (storyAssets?.scenes?.[activeManifest.id] || []).includes(artId) ? storyPicture(activeManifest.id, "scenes", artId) : null;
+    const sceneUrl = (id) => (id && (storyAssets?.scenes?.[activeManifest.id] || []).includes(id) ? storyPicture(activeManifest.id, "scenes", id) : null);
+    const sceneImageUrl = sceneUrl(artId);
+    // Which paragraphs of the newest scene have a picture: the marks in its text, or else the beat's own on the last one (-1).
+    const marks = state.turns.findLast((turn) => turn.role === "story")?.art ?? (artId ? [{ at: -1, id: artId }] : []);
+    const sceneShots = justArrived(state.turns, state.beatId)
+      ? marks.flatMap((mark) => (sceneUrl(mark.id) ? [{ at: mark.at, url: sceneUrl(mark.id) }] : []))
+      : [];
     return {
       storyId: activeManifest.id,
       title: activeManifest.title,
@@ -531,7 +537,7 @@ export function createDemoStory({
       ending: state.ending,
       endingImageUrl,
       sceneImageUrl,
-      sceneImageFresh: justArrived(state.turns, state.beatId),
+      sceneShots,
       turns: state.turns,
       busy: false,
       slots: listSlots(activeManifest.id),

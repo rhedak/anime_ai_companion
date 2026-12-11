@@ -295,7 +295,7 @@ describe("the demo and a scene's own picture", () => {
     await ctl.handle({ type: "story-start", storyId: "art" });
     const state = sent.findLast((m) => m.type === "story-state").state;
     assert.match(state.sceneImageUrl, /stories\/art\/scenes\/door\.webp$/);
-    assert.equal(state.sceneImageFresh, true);
+    assert.deepEqual(state.sceneShots, [{ at: -1, url: state.sceneImageUrl }]);
   });
 
   it("reads a plain picture name in a story that was not normalised, as a downloaded one is", async () => {
@@ -311,5 +311,20 @@ describe("the demo and a scene's own picture", () => {
     await ctl.handle({ type: "story-start", storyId: "art" });
     const state = sent.findLast((m) => m.type === "story-state").state;
     assert.match(state.sceneImageUrl, /stories\/art\/scenes\/door\.webp$/);
+  });
+
+  it("puts a picture on each marked paragraph, and drops one whose file is missing", async () => {
+    const manifest = normalizeStory({ format: 1, id: "art", title: "Art", beats: [{ id: "a", locationId: "hall", art: "door", script: { text: "A hall.\n\n[picture dog] A dog.\n\n[picture cat] A cat." } }] }, "art")!;
+    const sent: any[] = [];
+    const ctl = createDemoStory({
+      storiesPromise: Promise.resolve([manifest]),
+      packsPromise: Promise.resolve({}),
+      storyAssetsPromise: Promise.resolve({ backgrounds: {}, endings: {}, scenes: { art: ["door", "dog"] }, protagonist: null }),
+      out: (m: any) => sent.push(m),
+    });
+    await ctl.handle({ type: "story-start", storyId: "art" });
+    const state = sent.findLast((m) => m.type === "story-state").state;
+    assert.equal(state.turns.at(-1).text, "A hall.\n\nA dog.\n\nA cat.");
+    assert.deepEqual(state.sceneShots.map((s: any) => [s.at, s.url.split("/").at(-1)]), [[1, "dog.webp"]]);
   });
 });

@@ -25,7 +25,7 @@ import {
 
 import { createStoryService } from "../src/story-service.ts";
 import { storyFileKind } from "../src/story-archive.ts";
-import { beatArt, justArrived } from "../public/story-rules.js";
+import { beatArt, justArrived, paragraphs, takePictures } from "../public/story-rules.js";
 import type { Provider, ProviderEvent } from "../src/providers/types.ts";
 
 const BUNDLED_STORIES = fileURLToPath(new URL("../stories", import.meta.url));
@@ -572,6 +572,57 @@ describe("a scene's own picture", () => {
     assert.equal(justArrived(turns, "door"), true);
     assert.equal(justArrived([...turns, { role: "player", beatId: "door" }, { role: "story", beatId: "door" }], "door"), false);
     assert.equal(justArrived([], "door"), true);
+  });
+
+  it("goes with the paragraph that is marked with it, and the marks are not part of the text", () => {
+    const { text, marks } = takePictures("*A hall.*\n\n[picture door] *The door.*\n\nShe waits.\n\n[picture Dog] **Ron:** \"Look!\"\n\n[picture gone]   ");
+    assert.equal(text, "*A hall.*\n\n*The door.*\n\nShe waits.\n\n**Ron:** \"Look!\"");
+    assert.deepEqual(marks, [{ at: 1, id: "door" }, { at: 3, id: "dog" }]);
+    assert.equal(paragraphs(text).length, 4);
+    assert.deepEqual(takePictures("A [picture door] inside a line.\n[picture ../x] No.").marks, []);
+  });
+
+  it("goes with the last paragraph of a scene's opening, and not with a reply to the player", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "story-shots-"));
+    const user = path.join(tmp, "stories");
+    fs.mkdirSync(path.join(user, "art", "scenes"), { recursive: true });
+    fs.writeFileSync(path.join(user, "art", "scenes", "door.webp"), "x");
+    fs.writeFileSync(path.join(user, "art", "story.json"), JSON.stringify({ format: 1, id: "art", title: "Art", beats: [{ id: "a", locationId: "hall", direction: "A door.", art: "door" }] }));
+    const provider = {
+      name: "fake",
+      canUseTools: false,
+      busy: false,
+      sessionId: null,
+      configure() {},
+      send(_text: string, onEvent: (ev: ProviderEvent) => void) {
+        onEvent({ type: "delta", text: "A door.\n\nIt waits.\n[story speaker=narrator]" });
+        onEvent({ type: "done" });
+      },
+      interrupt: () => false,
+      respondPermission() {},
+      reset() {},
+      close() {},
+    } as Provider;
+    const svc = createStoryService({
+      bundledStoriesDir: BUNDLED_STORIES,
+      userStoriesDir: user,
+      savesDir: path.join(tmp, "saves"),
+      bundledPacksDir: BUNDLED_PACKS,
+      userPacksDir: path.join(tmp, "frames"),
+      isBasicMode: () => false,
+      broadcast: () => {},
+      createProvider: () => provider,
+    });
+    try {
+      assert.equal(svc.startNew("art", "Kai").ok, true);
+      assert.deepEqual(svc.getClientState()!.sceneShots, [{ at: -1, url: "/story-scene/art/door" }]);
+      assert.equal(svc.send("I knock.").ok, true);
+      assert.deepEqual(svc.getClientState()!.sceneShots, []);
+      assert.equal(svc.getClientState()!.sceneImageUrl, "/story-scene/art/door");
+    } finally {
+      svc.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 
   it("is found in the story's scenes folder, and may be in a downloaded story", () => {
