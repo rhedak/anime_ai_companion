@@ -127,7 +127,7 @@ export async function stage(target = out) {
   const storiesRoot = join(root, "stories");
   const stagedStories = [];
   // `protagonist` is the first story's picture (older pages read only that); `protagonists` and `sprites` are per story.
-  const storyAssets = { backgrounds: {}, endings: {}, protagonist: null, protagonists: {}, sprites: {} };
+  const storyAssets = { backgrounds: {}, endings: {}, scenes: {}, protagonist: null, protagonists: {}, sprites: {} };
   if (existsSync(storiesRoot)) {
     for (const ent of readdirSync(storiesRoot, { withFileTypes: true })) {
       if (!ent.isDirectory()) continue;
@@ -149,19 +149,22 @@ export async function stage(target = out) {
         }
       }
       if (bgs.length) storyAssets.backgrounds[ent.name] = bgs;
-      const ends = [];
-      const endSrc = join(storiesRoot, ent.name, "endings");
-      if (existsSync(endSrc)) {
-        mkdirSync(join(target, "stories", ent.name, "endings"), { recursive: true });
-        for (const f of readdirSync(endSrc)) {
-          if (!/\.(webp|png|jpe?g)$/i.test(f)) continue;
-          const id = f.replace(/\.[^.]+$/, "");
-          if (ends.includes(id)) continue;
-          cpSync(join(endSrc, f), join(target, "stories", ent.name, "endings", f));
-          ends.push(id);
+      // The endings' pictures, and the scenes' own.
+      for (const kind of ["endings", "scenes"]) {
+        const names = [];
+        const src = join(storiesRoot, ent.name, kind);
+        if (existsSync(src)) {
+          mkdirSync(join(target, "stories", ent.name, kind), { recursive: true });
+          for (const f of readdirSync(src)) {
+            if (!/\.(webp|png|jpe?g)$/i.test(f)) continue;
+            const id = f.replace(/\.[^.]+$/, "");
+            if (names.includes(id)) continue;
+            cpSync(join(src, f), join(target, "stories", ent.name, kind, f));
+            names.push(id);
+          }
         }
+        if (names.length) storyAssets[kind][ent.name] = names;
       }
-      if (ends.length) storyAssets.endings[ent.name] = ends;
       const bundledProtag = join(storiesRoot, ent.name, "protagonist.webp");
       if (existsSync(bundledProtag)) {
         cpSync(bundledProtag, join(target, "stories", ent.name, "protagonist.webp"));

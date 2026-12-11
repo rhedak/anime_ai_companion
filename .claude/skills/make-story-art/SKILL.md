@@ -13,6 +13,7 @@ The engine needs no work for any of these: a file with the right name is picked 
 | `protagonist.webp` | 384 × 384 | a bust |
 | `backgrounds/<place id>.webp` | 1600 × 900 | the page crops to a phone's screen by itself; keep the subject in the middle |
 | `endings/<ending id>.webp` | 1050 × 1400 | replaces the sprites at that ending; also behind the credits, cropped on a wide screen |
+| `scenes/<name>.webp` | any shape, at most 1600 | a beat's `art`: replaces the sprites until the player answers. `places` keeps the shape, so a comic panel is not cut |
 
 A fan story's pictures never go into this repository (see `AGENTS.md`): they live in the packs repository,
 `../anime_ai_companion-packs`, the story in `stories-src/<id>/` and **everything it is made from** in
@@ -51,6 +52,13 @@ Cut-out settings are described at `cut_sheet` in the script.
 Reuse the webcomic's place paintings first (`../malfoid-webcomic/bible/refs/places`): put them in `backgrounds` and run
 `places`. Only paint what has none, with a place painting as the style reference.
 
+### Scene pictures from the webcomic
+
+Look in the webcomic's `art/chNN/` (textless panels; `script/chNN.yaml` says what each one shows) before drawing a scene.
+Take a panel only when it shows what the story's `direction` says: the right people and clothes, the moment before the
+choice, and nothing that happens differently here. Copy the one used into `stories-art/<id>/originals/` as
+`scene-<name>.png` and note its panel in `prompts.md`. That repository may have another agent's work in it: only read.
+
 ## New pictures with Gemini
 
 For scenes with no painting: endings, and rooms the webcomic does not have. The click-by-click steps are the
@@ -59,7 +67,9 @@ for stories:
 
 - **Look at https://gemini.google.com/usage first**, and again when requests start failing, to tell a limit from a refusal.
 - Only the signed-in website. Never a paid Gemini API key. No names from the source work in a prompt.
-- Endings are 3:4, backgrounds 16:9. Model picker on **Auto**, so a set keeps one style.
+- Endings are 3:4, scene pictures 4:3, backgrounds 16:9. Model picker on **Auto**, so a set keeps one style.
+- Look for what the scene must not imply: two children side by side came out holding hands, and "a wide step apart
+  and not touching" fixed it. A picture with character sheets cost about 3% of a Pro usage window.
 - One tab, one request at a time, and leave the tab alone until it answers (50 to 90 s).
 - What a failure looks like, and what to do:
   - "I was not able to generate that image": a refusal. Do not keep rewording it; tell the owner and offer another way.

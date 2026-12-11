@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 // @ts-expect-error: plain JavaScript with no types of its own
-import { createDemoStory, wantedStoryFromSearch } from "../demo/story-demo.js";
+import { createDemoStory, remoteStoryAssets, wantedStoryFromSearch } from "../demo/story-demo.js";
 import { normalizeStory } from "../src/story.ts";
 
 /** A small story in the shape `normalizeStory` gives, with conditions, its own text and labels, and a fixed protagonist. */
@@ -275,5 +275,26 @@ describe("the demo's link to a story (?story=…)", () => {
 
     const down = visit({});
     assert.match((await down.open("far"))!, /could not be downloaded from packs\.example/);
+  });
+});
+
+describe("the demo and a scene's own picture", () => {
+  it("shows the picture of a scene, from a bundled or a downloaded story", async () => {
+    const assets = remoteStoryAssets("https://example.test/stories/art/", ["story.json", "scenes/door.webp", "endings/end.webp"]);
+    assert.deepEqual(assets.scenes, ["door"]);
+    assert.deepEqual(assets.endings, ["end"]);
+
+    const sent: any[] = [];
+    const manifest = normalizeStory({ format: 1, id: "art", title: "Art", beats: [{ id: "a", locationId: "hall", art: "door", script: { text: "A door." } }] }, "art")!;
+    const ctl = createDemoStory({
+      storiesPromise: Promise.resolve([manifest]),
+      packsPromise: Promise.resolve({}),
+      storyAssetsPromise: Promise.resolve({ backgrounds: {}, endings: {}, scenes: { art: ["door"] }, protagonist: null }),
+      out: (m: any) => sent.push(m),
+    });
+    await ctl.handle({ type: "story-start", storyId: "art" });
+    const state = sent.findLast((m) => m.type === "story-state").state;
+    assert.match(state.sceneImageUrl, /stories\/art\/scenes\/door\.webp$/);
+    assert.equal(state.sceneImageFresh, true);
   });
 });

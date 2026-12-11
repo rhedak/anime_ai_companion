@@ -372,6 +372,16 @@ def places(art, names):
                 im = ImageOps.fit(im, size, Image.LANCZOS)
             im.save(os.path.join(folder, f'{ident}.webp'), quality=quality, method=6)
             print(kind[:-1], ident)
+    # A scene's picture keeps its own shape (a comic panel cropped to another one loses its composition); only a big one is made smaller.
+    for ident, source in art.config.get('scenes', {}).items():
+        if names and ident not in names:
+            continue
+        folder = os.path.join(art.out, 'scenes')
+        os.makedirs(folder, exist_ok=True)
+        im = Image.open(art.path(source)).convert('RGB')
+        im.thumbnail((1600, 1600), Image.LANCZOS)
+        im.save(os.path.join(folder, f'{ident}.webp'), quality=86, method=6)
+        print('scene', ident)
 
 
 def check(art, _):

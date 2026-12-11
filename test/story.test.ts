@@ -17,12 +17,15 @@ import {
   parseStoryOutput,
   normalizeStory,
   resolveStoryBgPath,
+  resolveStoryScenePath,
   resolveStorySpritePath,
   writeSaveFile,
   type StoryManifest,
 } from "../src/story.ts";
 
 import { createStoryService } from "../src/story-service.ts";
+import { storyFileKind } from "../src/story-archive.ts";
+import { beatArt, justArrived } from "../public/story-rules.js";
 import type { Provider, ProviderEvent } from "../src/providers/types.ts";
 
 const BUNDLED_STORIES = fileURLToPath(new URL("../stories", import.meta.url));
@@ -537,5 +540,48 @@ describe("stories with conditions, anytime endings and their own sprites", () =>
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+});
+
+describe("a scene's own picture", () => {
+  const story = (art: unknown) =>
+    normalizeStory({ format: 1, id: "art", title: "Art", beats: [{ id: "door", locationId: "hall", direction: "A door.", art }] }, "art")!.beats[0];
+  const state = (...flags: string[]) => ({ flags, affection: {} });
+
+  it("is a name, or a name with others for the routes where it would be wrong", () => {
+    assert.deepEqual(story("door").art, { id: "door" });
+    const beat = story({ id: "door", variants: [{ requires: { flags: ["alone"] }, id: "door-alone" }, { requires: { flags: ["dark"] }, id: "" }] });
+    assert.equal(beatArt(beat, state()), "door");
+    assert.equal(beatArt(beat, state("alone")), "door-alone");
+    assert.equal(beatArt(beat, state("dark")), null);
+  });
+
+  it("drops names that are not file names, and variants that would always win or hide the picture by mistake", () => {
+    assert.equal(story("../door").art, undefined);
+    assert.equal(story({ id: "../door" }).art, undefined);
+    const beat = story({ id: "door", variants: [{ id: "other" }, { requires: { flags: ["alone"] }, id: "../x" }] });
+    assert.deepEqual(beat.art, { id: "door", variants: undefined });
+    assert.equal(beatArt(story(undefined), state()), null);
+  });
+
+  it("comes up first until the player has answered in the scene", () => {
+    const turns = [
+      { role: "player", beatId: "yard" },
+      { role: "story", beatId: "door" },
+    ];
+    assert.equal(justArrived(turns, "door"), true);
+    assert.equal(justArrived([...turns, { role: "player", beatId: "door" }, { role: "story", beatId: "door" }], "door"), false);
+    assert.equal(justArrived([], "door"), true);
+  });
+
+  it("is found in the story's scenes folder, and may be in a downloaded story", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "story-art-"));
+    fs.mkdirSync(path.join(dir, "art", "scenes"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "art", "scenes", "door.webp"), "x");
+    assert.equal(resolveStoryScenePath("art", "door", dir, dir), path.join(dir, "art", "scenes", "door.webp"));
+    assert.equal(resolveStoryScenePath("art", "window", dir, dir), null);
+    assert.equal(resolveStoryScenePath("art", "../door", dir, dir), null);
+    assert.equal(storyFileKind("scenes/door.webp"), "image");
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

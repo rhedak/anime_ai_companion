@@ -25,7 +25,10 @@ The format and the engine are documented: `site/pages/story-mode.md` ("Your own 
    puts it first). Say what the brain should remember in the beat's `direction`: the app ignores `script`. The brain gets a beat's
    `direction` in the reply that opens the scene and again in the reply that answers the player there, so write both
    what happens and where it stops.
-3. Check every path:
+3. A scene can have a picture (`"art"`, a file in `scenes/`), shown when the story enters it. Draw the moment before the
+   choice, and give the routes where it would be wrong their own (`art.variants`, an empty `id` for none); a person who may
+   not be there is the usual reason. `make-story-art` has the sources.
+4. Check every path:
 
    ```bash
    node .claude/skills/make-story/scripts/walk-story.ts <story-folder>/story.json   # the app's engine

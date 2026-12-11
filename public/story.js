@@ -964,6 +964,10 @@ export function createStoryUI(hooks) {
     if (!hidden) layoutReader();
   }
 
+  /** Whether the scene's picture or the characters are showing, where the player swapped them: for one scene, until their next line. */
+  let pictureChoice = /** @type {boolean | null} */ (null);
+  let pictureKey = "";
+
   function renderStage() {
     if (!state) return;
     hudEl.textContent = `${whenOf(state)} · ${state.timeOfDay} · ${state.locationName}`;
@@ -981,11 +985,22 @@ export function createStoryUI(hooks) {
       bgEl.classList.remove("has-bg");
     }
 
-    // Ending CG replaces sprites on the left stage when an ending key illustration is available
+    // A key illustration replaces the sprites: an ending's, or the current scene's, which gives way once the player has answered.
     stopAnimations();
-    if (state.ending && state.endingImageUrl) {
-      cgImg.src = state.endingImageUrl;
-      cgImg.alt = state.ending.title || "Ending illustration";
+    const key = `${state.storyId}/${state.beatId}/${state.sceneImageFresh}`;
+    if (key !== pictureKey) [pictureKey, pictureChoice] = [key, null];
+    const ending = state.ending && state.endingImageUrl ? state.endingImageUrl : null;
+    const scene = !ending && state.sceneImageUrl ? state.sceneImageUrl : null;
+    const showScene = Boolean(scene && (pictureChoice ?? state.sceneImageFresh));
+    const swap = el("story-toggle-picture");
+    swap.hidden = !scene;
+    swap.textContent = showScene ? "Show characters" : "Show picture";
+    const picture = ending ?? (showScene ? scene : null);
+    if (picture) {
+      // Setting the same address again would not reload it, so a redraw leaves the picture as it is.
+      if (cgImg.getAttribute("src") !== picture) cgImg.src = picture;
+      cgImg.alt = ending ? state.ending.title || "Ending illustration" : state.locationName || "Scene illustration";
+      cgWrap.classList.toggle("scene", !ending);
       cgWrap.hidden = false;
       spritesEl.hidden = true;
     } else {
@@ -1272,6 +1287,10 @@ export function createStoryUI(hooks) {
   // The voice is made after this screen is: asked for once the page has finished setting up.
   setTimeout(() => (voiceBtn.hidden = !hooks.voice?.().supported));
   el("story-toggle-text").addEventListener("click", () => setTextHidden(!textHidden));
+  el("story-toggle-picture").addEventListener("click", () => {
+    pictureChoice = el("story-toggle-picture").textContent === "Show picture";
+    renderStage();
+  });
   // With the text away, a tap anywhere on the picture brings it back.
   stage.addEventListener("click", (event) => {
     if (textHidden && !(/** @type {HTMLElement} */ (event.target).closest(".story-view-btns"))) setTextHidden(false);

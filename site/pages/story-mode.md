@@ -67,6 +67,20 @@ is set only by a choice (or by the brain, if the story lists it under `flags`).
 `anytimeEndings` are endings the brain may go to from any beat, each with a sentence saying when (`{ "beat": "bad_expelled", "when": "Harry
 keeps sneaking out after being warned" }`); the beat must have an `ending`.
 
+### A scene's own picture
+
+A beat can have an illustration of its own, `art`, a picture in the story's `scenes/` folder. It is shown in place of the characters when
+the story enters the scene, and gives way to them once you have answered; the button at the top swaps between the two for as long as the
+scene lasts.
+
+```json
+"art": "troll"
+"art": { "id": "troll", "variants": [ { "requires": { "flags": ["with_draconia"] }, "id": "troll-with-her" } ] }
+```
+
+`variants` are tried in order and the first whose `requires` holds gives the picture, so it can follow earlier choices. An empty `id` is no
+picture on that route, for one that would show someone who is not there. Draw the moment before the player's choice, not its outcome.
+
 ### Playing without a brain
 
 The browser demo plays a story by clicking, with no brain. For that a beat can carry its scene written out, `script`, and a choice its button
@@ -103,6 +117,7 @@ Pictures are optional, and go in the same folder:
 | --- | --- |
 | A scene's background | `backgrounds/<id>.webp`, the `bg` of a location |
 | An ending's illustration | `endings/<id>.webp`, the `id` of an ending |
+| A scene's illustration | `scenes/<name>.webp`, the `art` of a beat (above) |
 | You | `protagonist.webp` |
 | A character | `sprites/<character id>/<emotion>.webp` |
 | A character in another outfit | `sprites/<look>/<emotion>.webp`, with `"look": "<look>"` on that scene's `cast` entry |

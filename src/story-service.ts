@@ -15,6 +15,7 @@ import {
   parseStoryOutput,
   resolveStoryBgPath,
   resolveStoryEndingPath,
+  resolveStoryScenePath,
   resolveStoryProtagonistPath,
   resolveStorySpritePath,
   whenLabel,
@@ -24,6 +25,7 @@ import {
   type StoryManifest,
   type StorySaveState,
 } from "./story.ts";
+import { beatArt, justArrived } from "../public/story-rules.js";
 
 export interface StoryServiceDeps {
   bundledStoriesDir: string;
@@ -85,6 +87,10 @@ export interface StoryClientState {
   suggestWorkMode: boolean;
   ending: { id: string; title: string } | null;
   endingImageUrl: string | null;
+  /** The current scene's own picture, if it has one for this route. */
+  sceneImageUrl: string | null;
+  /** The player has not answered in this scene yet: the page shows the picture first. */
+  sceneImageFresh: boolean;
   turns: StorySaveState["turns"];
   busy: boolean;
   slots: ReturnType<typeof listSaveSlots>;
@@ -205,6 +211,12 @@ export function createStoryService(deps: StoryServiceDeps) {
       state.ending && resolveStoryEndingPath(manifest.id, state.ending.id, deps.bundledStoriesDir, deps.userStoriesDir)
         ? `/story-ending/${encodeURIComponent(manifest.id)}/${encodeURIComponent(state.ending.id)}`
         : null;
+    const beat = manifest.beats.find((b) => b.id === state!.beatId);
+    const artId = beat ? beatArt(beat, state) : null;
+    const sceneImageUrl =
+      artId && resolveStoryScenePath(manifest.id, artId, deps.bundledStoriesDir, deps.userStoriesDir)
+        ? `/story-scene/${encodeURIComponent(manifest.id)}/${encodeURIComponent(artId)}`
+        : null;
     return {
       storyId: manifest.id,
       title: manifest.title,
@@ -236,6 +248,8 @@ export function createStoryService(deps: StoryServiceDeps) {
       suggestWorkMode: state.suggestWorkMode,
       ending: state.ending,
       endingImageUrl,
+      sceneImageUrl,
+      sceneImageFresh: justArrived(state.turns, state.beatId),
       turns: state.turns,
       busy,
       slots: listSaveSlots(deps.savesDir, manifest.id),
@@ -433,6 +447,7 @@ export function createStoryService(deps: StoryServiceDeps) {
     resolveBg: (storyId: string, bgId: string) => resolveStoryBgPath(storyId, bgId, deps.bundledStoriesDir, deps.userStoriesDir),
     resolveProtagonist: (storyId: string) => resolveStoryProtagonistPath(storyId, deps.bundledStoriesDir, deps.userStoriesDir),
     resolveEnding: (storyId: string, endingId: string) => resolveStoryEndingPath(storyId, endingId, deps.bundledStoriesDir, deps.userStoriesDir),
+    resolveScene: (storyId: string, artId: string) => resolveStoryScenePath(storyId, artId, deps.bundledStoriesDir, deps.userStoriesDir),
     resolveSprite: (storyId: string, charId: string, stem: string) =>
       resolveStorySpritePath(storyId, charId, stem, deps.bundledStoriesDir, deps.userStoriesDir),
     close,

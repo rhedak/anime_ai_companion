@@ -655,6 +655,8 @@ body.in-story main > .panel { display: none; }
   .story-sprites:not([data-count="1"], [data-count="2"]) { --zoom: 1.1; }
   .story-stage:not(.text-hidden) .story-sprite { align-items: flex-start; }
   .story-stage:not(.text-hidden) .story-sprite img { position: relative; height: calc(var(--zoom) * 100%); max-width: none; top: calc(3% - var(--figure-top, 0) * var(--zoom) * 100%); }
+  /* A scene's picture is wide, so on a tall screen it sits under the buttons, above where the writing starts. */
+  .story-stage:not(.text-hidden) .story-cg.scene img { bottom: auto; margin-top: 44px; }
 }
 
 /* A phone on its side has no height to spare: she moves to the left, and the writing gets the full height beside her. */

@@ -40,6 +40,7 @@ export interface HttpDeps {
   storyProtagonist?(storyId: string): string | null;
   /** Resolves a Story mode ending key illustration (CG) image path, or null when not present. */
   storyEnding?(storyId: string, endingId: string): string | null;
+  storyScene?(storyId: string, artId: string): string | null;
   /** Resolves one of a story's own sprite pictures (`sprites/<character>/<stem>`), or null when not present. */
   storySprite?(storyId: string, charId: string, stem: string): string | null;
 }
@@ -222,13 +223,13 @@ export function createRequestHandler(deps: HttpDeps): (req: IncomingMessage, res
       res.end(body);
       return;
     }
-    const storyEnd = /^\/story-ending\/([^/]+)\/([^/]+)$/.exec(path);
+    const storyEnd = /^\/story-(ending|scene)\/([^/]+)\/([^/]+)$/.exec(path);
     if (storyEnd) {
       let storyId = "", endingId = "";
       try {
-        [storyId, endingId] = [decodeURIComponent(storyEnd[1]), decodeURIComponent(storyEnd[2])];
+        [storyId, endingId] = [decodeURIComponent(storyEnd[2]), decodeURIComponent(storyEnd[3])];
       } catch {}
-      const resolved = deps.storyEnding?.(storyId, endingId) ?? null;
+      const resolved = (storyEnd[1] === "scene" ? deps.storyScene : deps.storyEnding)?.(storyId, endingId) ?? null;
       const body = resolved ? await readFile(resolved).catch(() => null) : null;
       if (!resolved || !body) {
         res.writeHead(404).end("Not found");

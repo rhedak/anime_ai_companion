@@ -65,3 +65,28 @@ export function beatScript(beat, state) {
     text: [...also.filter((a) => a.before).map((a) => a.text), text, ...also.filter((a) => !a.before).map((a) => a.text)].join("\n\n"),
   };
 }
+
+/**
+ * The name of a beat's own picture (`scenes/<name>`): the first of `art.variants` whose condition holds, else `art.id`. An empty name
+ * means no picture on that route, for one that would show someone who is not there.
+ * @param {{ art?: any }} beat
+ * @param {{ flags: string[]; affection: Record<string, number> }} state
+ * @returns {string | null}
+ */
+export function beatArt(beat, state) {
+  const art = beat?.art;
+  if (!art || typeof art !== "object") return null;
+  const variant = Array.isArray(art.variants) ? art.variants.find((v) => v && conditionHolds(v.requires, state)) : null;
+  const id = variant ? variant.id : art.id;
+  return typeof id === "string" && id ? id : null;
+}
+
+/**
+ * Whether the player has not answered in the current scene yet: no line of theirs since the story entered it.
+ * @param {Array<{ role: string; beatId: string }>} turns
+ * @param {string} beatId
+ */
+export function justArrived(turns, beatId) {
+  for (let i = turns.length - 1; i >= 0 && turns[i].beatId === beatId; i--) if (turns[i].role === "player") return false;
+  return true;
+}

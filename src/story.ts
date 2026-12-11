@@ -63,6 +63,12 @@ export interface StoryScript {
   also?: Array<{ requires?: StoryCondition; before?: boolean; text: string }>;
 }
 
+/** A scene's own picture, `scenes/<id>`, with others for the routes where it would be wrong. An empty id is no picture. */
+export interface StoryArt {
+  id: string;
+  variants?: Array<{ requires?: StoryCondition; id: string }>;
+}
+
 /** An ending the story can reach from any beat, when the player does what `when` describes. */
 export interface StoryAnytimeEnding {
   beat: string;
@@ -83,6 +89,7 @@ export interface StoryBeat {
   ending?: { id: string; title: string };
   branches: StoryBranch[];
   script?: StoryScript;
+  art?: StoryArt;
 }
 
 export interface StoryManifest {
@@ -271,6 +278,18 @@ function normalizeScript(v: unknown): StoryScript | undefined {
   };
 }
 
+/** `"art": "name"`, or `{ "id": "name", "variants": [{ "requires": …, "id": "other" }] }`; an empty variant id is no picture. */
+function normalizeArt(v: unknown): StoryArt | undefined {
+  const name = (x: unknown) => (SAFE_ID.test(str(x)) ? str(x) : "");
+  if (!isRecord(v)) return name(v) ? { id: name(v) } : undefined;
+  const variants = records(v.variants)
+    .map((x) => ({ requires: normalizeCondition(x.requires), id: name(x.id) }))
+    // A variant with no condition would always win, and one with a misspelt name would hide the picture it stands beside.
+    .filter((x, i) => x.requires && (x.id || records(v.variants)[i].id === ""));
+  if (!name(v.id) && !variants.length) return undefined;
+  return { id: name(v.id), variants: variants.length ? variants : undefined };
+}
+
 /** Whether a choice's or an anytime ending's condition holds now. No condition always holds. (Shared with the browser demo.) */
 export function conditionHolds(cond: StoryCondition | undefined, state: Pick<StorySaveState, "flags" | "affection">): boolean {
   return sharedConditionHolds(cond, state);
@@ -347,6 +366,7 @@ export function normalizeStory(raw: unknown, id: string): StoryManifest | null {
           label: str(br.label).trim() || undefined,
         })),
       script: normalizeScript(b.script),
+      art: normalizeArt(b.art),
     }));
   if (!beats.length) return null;
   const endingBeats = new Set(beats.filter((b) => b.ending).map((b) => b.id));
@@ -454,11 +474,19 @@ export function resolveStoryProtagonistPath(storyId: string, bundledDir: string,
 }
 
 export function resolveStoryEndingPath(storyId: string, endingId: string, bundledDir: string, userDir: string): string | null {
-  if (!isStoryId(storyId) || !isStoryId(endingId)) return null;
+  return resolveStoryPicture("endings", storyId, endingId, bundledDir, userDir);
+}
+
+export function resolveStoryScenePath(storyId: string, artId: string, bundledDir: string, userDir: string): string | null {
+  return resolveStoryPicture("scenes", storyId, artId, bundledDir, userDir);
+}
+
+function resolveStoryPicture(folder: "endings" | "scenes", storyId: string, id: string, bundledDir: string, userDir: string): string | null {
+  if (!isStoryId(storyId) || !isStoryId(id)) return null;
   for (const root of [userDir, bundledDir]) {
-    const endDir = path.join(root, storyId, "endings");
+    const dir = path.join(root, storyId, folder);
     for (const ext of BG_EXTS) {
-      const candidate = path.join(endDir, `${endingId}${ext}`);
+      const candidate = path.join(dir, `${id}${ext}`);
       if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
         return candidate;
       }

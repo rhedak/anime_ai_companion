@@ -4,7 +4,7 @@
  * handcrafted beat prose + clickable choices, and persists saves in localStorage.
  */
 
-import { beatScript, openBranches, whenLabel } from "../public/story-rules.js";
+import { beatArt, beatScript, justArrived, openBranches, whenLabel } from "../public/story-rules.js";
 import { PACKS_SITE } from "./remote-packs.js";
 
 const DOWNLOAD_URL = "https://rhedak.github.io/anime_ai_companion/download.html";
@@ -194,7 +194,7 @@ function choiceLabel(manifest, beat, index) {
 // `files.json` that lists them), because a page cannot fetch the release archive the app downloads. What comes from there is data from another
 // server: ids and file names are checked against the same shapes the app accepts, and nothing is fetched from any other address.
 const STORY_ID = /^[a-z0-9][a-z0-9_-]{0,47}$/;
-const STORY_FILE = /^(?:protagonist\.(?:webp|png|jpg|jpeg)|(backgrounds|endings)\/([a-z0-9][a-z0-9_-]{0,47})\.(?:webp|png|jpg|jpeg)|sprites\/([a-z0-9][a-z0-9_-]{0,47})\/((?:neutral|happy|shy|surprised|sad|angry|thinking)(?:-blink|-talk[1-3])?)\.(?:webp|png|jpg|jpeg))$/;
+const STORY_FILE = /^(?:protagonist\.(?:webp|png|jpg|jpeg)|(backgrounds|endings|scenes)\/([a-z0-9][a-z0-9_-]{0,47})\.(?:webp|png|jpg|jpeg)|sprites\/([a-z0-9][a-z0-9_-]{0,47})\/((?:neutral|happy|shy|surprised|sad|angry|thinking)(?:-blink|-talk[1-3])?)\.(?:webp|png|jpg|jpeg))$/;
 const REMOTE_KEY = "demoStoryRemote";
 const oneLine = (value, max) => (typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
 
@@ -204,15 +204,15 @@ const oneLine = (value, max) => (typeof value === "string" ? value.replace(/[\u0
  * @param {unknown} files the names its files.json lists
  */
 export function remoteStoryAssets(base, files) {
-  /** @type {{ backgrounds: string[], endings: string[], urls: Record<string, string>, protagonist: string | null, sprites: Record<string, Record<string, string>> }} */
-  const out = { backgrounds: [], endings: [], urls: {}, protagonist: null, sprites: {} };
+  /** @type {{ backgrounds: string[], endings: string[], scenes: string[], urls: Record<string, string>, protagonist: string | null, sprites: Record<string, Record<string, string>> }} */
+  const out = { backgrounds: [], endings: [], scenes: [], urls: {}, protagonist: null, sprites: {} };
   for (const name of Array.isArray(files) ? files.slice(0, 600) : []) {
     const m = typeof name === "string" ? STORY_FILE.exec(name) : null;
     if (!m) continue;
     const url = new URL(name.split("/").map(encodeURIComponent).join("/"), base).href;
     if (name.startsWith("protagonist.")) out.protagonist ??= url;
     else if (m[1] && !out.urls[`${m[1]}/${m[2]}`]) {
-      out[m[1] === "backgrounds" ? "backgrounds" : "endings"].push(m[2]);
+      out[/** @type {"backgrounds" | "endings" | "scenes"} */ (m[1])].push(m[2]);
       out.urls[`${m[1]}/${m[2]}`] = url;
     } else if (m[3]) (out.sprites[m[3]] ??= {})[m[4]] ??= url;
   }
@@ -260,20 +260,20 @@ function removeLocal(key) {
 /**
  * Creates an in-browser Story mode controller for `demo/local-socket.js`.
  * `storySite` and `fetchJson` are where stories to download come from (the packs site), and how they are fetched; only on the visitor's request.
- * @param {{ storySite?: string; fetchJson?: (url: string) => Promise<any>; storiesPromise: Promise<any[]>; packsPromise: Promise<Record<string, any>>; storyAssetsPromise?: Promise<{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null; protagonists?: Record<string, string>; sprites?: Record<string, Record<string, Record<string, string>>> }>; out: (msg: any) => void }} opts
+ * @param {{ storySite?: string; fetchJson?: (url: string) => Promise<any>; storiesPromise: Promise<any[]>; packsPromise: Promise<Record<string, any>>; storyAssetsPromise?: Promise<{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; scenes?: Record<string, string[]>; protagonist: string | null; protagonists?: Record<string, string>; sprites?: Record<string, Record<string, Record<string, string>>> }>; out: (msg: any) => void }} opts
  */
 export function createDemoStory({
   storySite = PACKS_SITE,
   fetchJson = (url) => fetch(url, { signal: AbortSignal.timeout(15000) }).then((res) => (res.ok ? res.json() : Promise.reject(new Error(`the site answered ${res.status}`)))),
   storiesPromise,
   packsPromise,
-  storyAssetsPromise = Promise.resolve({ backgrounds: {}, endings: {}, protagonist: null }),
+  storyAssetsPromise = Promise.resolve({ backgrounds: {}, endings: {}, scenes: {}, protagonist: null }),
   out,
 }) {
   let manifests = [];
   let packs = {};
-  /** @type {{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null; protagonists?: Record<string, string>; sprites?: Record<string, Record<string, Record<string, string>>> }} */
-  let storyAssets = { backgrounds: {}, endings: {}, protagonist: null };
+  /** @type {{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; scenes?: Record<string, string[]>; protagonist: string | null; protagonists?: Record<string, string>; sprites?: Record<string, Record<string, Record<string, string>>> }} */
+  let storyAssets = { backgrounds: {}, endings: {}, scenes: {}, protagonist: null };
   /** @type {Promise<void> | null} */
   let loaded = null;
   let activeManifest = null;
@@ -295,7 +295,7 @@ export function createDemoStory({
   async function load() {
     [manifests, packs, storyAssets] = await Promise.all([storiesPromise, packsPromise, storyAssetsPromise]);
     manifests = [...manifests];
-    storyAssets = { ...storyAssets, backgrounds: { ...storyAssets.backgrounds }, endings: { ...storyAssets.endings }, protagonists: { ...storyAssets.protagonists }, sprites: { ...storyAssets.sprites } };
+    storyAssets = { ...storyAssets, backgrounds: { ...storyAssets.backgrounds }, endings: { ...storyAssets.endings }, scenes: { ...storyAssets.scenes }, protagonists: { ...storyAssets.protagonists }, sprites: { ...storyAssets.sprites } };
     bundledIds = new Set(manifests.map((m) => m.id));
     // Stories downloaded on an earlier visit: kept in this browser, their pictures still on the site.
     for (const id of readLocal(REMOTE_KEY) || []) {
@@ -311,6 +311,7 @@ export function createDemoStory({
     manifests = [...manifests.filter((m) => m.id !== manifest.id), manifest];
     storyAssets.backgrounds[manifest.id] = assets.backgrounds;
     storyAssets.endings[manifest.id] = assets.endings;
+    storyAssets.scenes[manifest.id] = assets.scenes;
     storyAssets.sprites[manifest.id] = assets.sprites;
     if (assets.protagonist) storyAssets.protagonists[manifest.id] = assets.protagonist;
     else delete storyAssets.protagonists[manifest.id];
@@ -491,6 +492,9 @@ export function createDemoStory({
     const ends = storyAssets?.endings?.[activeManifest.id] || [];
     const endingImageUrl =
       state.ending && ends.includes(state.ending.id) ? storyPicture(activeManifest.id, "endings", state.ending.id) : null;
+    const artId = beatArt(beat, state);
+    const sceneImageUrl =
+      artId && (storyAssets?.scenes?.[activeManifest.id] || []).includes(artId) ? storyPicture(activeManifest.id, "scenes", artId) : null;
     return {
       storyId: activeManifest.id,
       title: activeManifest.title,
@@ -526,6 +530,8 @@ export function createDemoStory({
       suggestWorkMode: false,
       ending: state.ending,
       endingImageUrl,
+      sceneImageUrl,
+      sceneImageFresh: justArrived(state.turns, state.beatId),
       turns: state.turns,
       busy: false,
       slots: listSlots(activeManifest.id),

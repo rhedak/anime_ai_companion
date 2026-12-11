@@ -19,7 +19,7 @@ const MAX_STORY_JSON_BYTES = 1024 * 1024;
 const ID = "[a-z0-9][a-z0-9_-]{0,47}";
 const IMAGE = "\\.(?:webp|png|jpg|jpeg)";
 const STEM = "(?:neutral|happy|shy|surprised|sad|angry|thinking)(?:-blink|-talk[1-3])?";
-const IMAGE_NAME = new RegExp(`^(?:protagonist${IMAGE}|(?:backgrounds|endings)/${ID}${IMAGE}|sprites/${ID}/${STEM}${IMAGE})$`);
+const IMAGE_NAME = new RegExp(`^(?:protagonist${IMAGE}|(?:backgrounds|endings|scenes)/${ID}${IMAGE}|sprites/${ID}/${STEM}${IMAGE})$`);
 const TEXT_NAMES = new Set(["NOTICE.md", "credit.txt"]);
 
 /** What a file in a story folder is, by its name: the scenario, a text file, a picture, or nothing the app reads (null). */
@@ -42,7 +42,7 @@ export function checkStoryFiles(files: Map<string, Buffer>, id: string): { ok: t
   if (files.size > MAX_STORY_FILES) return { ok: false, reason: `A story can hold at most ${MAX_STORY_FILES} files.` };
   for (const [name, bytes] of files) {
     const kind = storyFileKind(name);
-    if (!kind) return { ok: false, reason: `${name} is not a file a story can have (story.json, NOTICE.md, credit.txt, protagonist, backgrounds/, endings/, sprites/<character>/<emotion>).` };
+    if (!kind) return { ok: false, reason: `${name} is not a file a story can have (story.json, NOTICE.md, credit.txt, protagonist, backgrounds/, endings/, scenes/, sprites/<character>/<emotion>).` };
     if (kind === "image" && (bytes.length > MAX_IMAGE_BYTES || !isImage(bytes))) return { ok: false, reason: `${name} is not a WebP, PNG or JPEG picture of at most 8 MB.` };
     if (kind === "text" && (bytes.length > MAX_TEXT_BYTES || !bytes.toString("utf8").trim())) return { ok: false, reason: `${name} must be a text file of at most 64 KB, and not empty.` };
   }
