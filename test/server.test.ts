@@ -2577,6 +2577,19 @@ describe("the tour on a first start", { skip }, () => {
       await mine.stop();
     }
   });
+
+  test("two pages that open at the same moment on a first start get one tour between them", async () => {
+    const mine = await startServer({ env: { COMPANION_NO_WELCOME: "0" } });
+    try {
+      const pages = await Promise.all([mine.client(), mine.client()]);
+      await Promise.all(pages.map((page) => page.next("history")));
+      await new Promise((r) => setTimeout(r, 600));
+      const tours = pages.flatMap((page) => page.events).filter((e: any) => e.type === "notice" && /A short tour/.test(e.text));
+      assert.equal(tours.length, 1);
+    } finally {
+      await mine.stop();
+    }
+  });
 });
 
 describe("the activities of each pack, for the gallery's filter", { skip }, () => {
