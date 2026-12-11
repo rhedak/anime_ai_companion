@@ -91,6 +91,15 @@ button.name-reset { width: 28px; height: 28px; flex: none; }
 .panel h1.name:hover, .panel h1.name:focus-visible { background: var(--hover); outline: none; }
 input.name-edit { font: 500 22px/1 var(--font-heading); color: var(--text); background: var(--fill-1); border: 1px solid var(--focus); border-radius: var(--radius-sm); padding: 2px 6px; margin-left: -6px; outline: none; max-width: 14em; }
 .panel h1 { margin: 0; font: 500 22px/1 var(--font-heading); color: var(--text); }
+/* The mode tabs and buttons are the header's own items, so they spread out as before. On a narrow phone they are one
+   group that moves below a name too long to share the line with it, instead of running into it. */
+.header-actions { display: contents; }
+@media (max-width: 420px) {
+  .panel header { flex-wrap: wrap; gap: 8px; }
+  /* basis min-content: it only moves down when it cannot fit even with "New chat" on two lines */
+  .header-actions { display: flex; flex: 1 1 min-content; justify-content: space-between; align-items: center; gap: 8px; }
+  .header-actions button.seg { padding: 5px 9px; }
+}
 .workbar { padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--fill-1); }
 .workrow { display: flex; gap: 8px; align-items: center; }
 button.icon.small { width: 26px; height: 26px; flex: none; font-size: 16px; line-height: 1; border: 1px solid var(--line); }
