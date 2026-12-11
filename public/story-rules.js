@@ -74,7 +74,8 @@ export function beatScript(beat, state) {
  * @returns {string | null}
  */
 export function beatArt(beat, state) {
-  const art = beat?.art;
+  // A plain name is the short form. The app's server normalises it; the demo reads a downloaded story.json as it is written.
+  const art = typeof beat?.art === "string" ? { id: beat.art } : beat?.art;
   if (!art || typeof art !== "object") return null;
   const variant = Array.isArray(art.variants) ? art.variants.find((v) => v && conditionHolds(v.requires, state)) : null;
   const id = variant ? variant.id : art.id;

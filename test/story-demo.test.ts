@@ -297,4 +297,19 @@ describe("the demo and a scene's own picture", () => {
     assert.match(state.sceneImageUrl, /stories\/art\/scenes\/door\.webp$/);
     assert.equal(state.sceneImageFresh, true);
   });
+
+  it("reads a plain picture name in a story that was not normalised, as a downloaded one is", async () => {
+    const written = normalizeStory({ format: 1, id: "art", title: "Art", beats: [{ id: "a", locationId: "hall", script: { text: "A door." } }] }, "art")!;
+    const manifest = { ...written, beats: [{ ...written.beats[0], art: "door" }] } as any;
+    const sent: any[] = [];
+    const ctl = createDemoStory({
+      storiesPromise: Promise.resolve([manifest]),
+      packsPromise: Promise.resolve({}),
+      storyAssetsPromise: Promise.resolve({ backgrounds: {}, endings: {}, scenes: { art: ["door"] }, protagonist: null }),
+      out: (m: any) => sent.push(m),
+    });
+    await ctl.handle({ type: "story-start", storyId: "art" });
+    const state = sent.findLast((m) => m.type === "story-state").state;
+    assert.match(state.sceneImageUrl, /stories\/art\/scenes\/door\.webp$/);
+  });
 });
