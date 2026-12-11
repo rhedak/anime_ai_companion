@@ -275,6 +275,8 @@ export function createStoryUI(hooks) {
   let readerStartEl = null;
   /** @type {{ body: HTMLElement; text: string; from: number } | null} */
   let toType = null;
+  /** How many characters of the newest scene the typing has reached. */
+  let typedTo = 0;
   /** Where the newest scene's paragraphs are written, while it is being stepped through. */
   let stepBody = /** @type {HTMLElement | null} */ (null);
   /** Room under the text, so a page can start at its first line while its paragraphs are still coming. */
@@ -660,6 +662,7 @@ export function createStoryUI(hooks) {
     if (body.offsetHeight) body.style.minHeight = `${body.offsetHeight}px`;
     renderVnText(body, text.slice(0, from));
     let pos = from;
+    typedTo = from;
     isTyping = true;
     // With Auto on it types as fast as it is read, so that the pause after it can be short.
     const perWord = (text.length - from) / (text.slice(from).split(/\s+/).filter(Boolean).length || 1);
@@ -676,6 +679,7 @@ export function createStoryUI(hooks) {
         if (reader) reader.paced += more;
       }
       pos = Math.min(text.length, pos + more);
+      typedTo = pos;
       const shown = text.slice(0, pos);
       renderVnText(body, pos < text.length ? closeOpenMarks(shown) : shown);
       if (pos >= text.length) stopTypewriter();
@@ -715,6 +719,11 @@ export function createStoryUI(hooks) {
   }
 
   function renderStoryFeed(liveDelta = "", animateLatest = false) {
+    // The page is drawn again for all sorts of news: a paragraph being typed goes on where it was.
+    const interrupted = isTyping ? { reader, step: reader?.step, from: typedTo } : null;
+    const resume = (body, text) => {
+      if (interrupted && reader === interrupted.reader && reader?.step === interrupted.step) toType = { body, text, from: interrupted.from };
+    };
     stopTypewriter();
     toType = null;
     readerStartEl = null;
@@ -757,6 +766,7 @@ export function createStoryUI(hooks) {
       const text = newest ? reached(body, turn.text) : turn.text;
       renderVnText(body, text);
       if (animateLatest && newest && !state?.busy) toType = { body, text, from: 0 };
+      else if (newest) resume(body, text);
       entry.append(who, body);
       textEl.appendChild(entry);
       if (i === reader?.start) readerStartEl = divider || entry;
@@ -769,7 +779,9 @@ export function createStoryUI(hooks) {
       who.textContent = state.speakerName || "Narrator";
       const body = document.createElement("div");
       body.className = "story-entry-body";
-      renderVnText(body, closeOpenMarks(reached(body, liveDelta)));
+      const text = closeOpenMarks(reached(body, liveDelta));
+      renderVnText(body, text);
+      resume(body, text);
       entry.append(who, body);
       textEl.appendChild(entry);
       if (reader && reader.start >= turns.length) readerStartEl = entry;
@@ -1370,6 +1382,8 @@ export function createStoryUI(hooks) {
   speedValue.textContent = `${readingSpeed} words a minute`;
   speed.addEventListener("input", () => {
     readingSpeed = Number(speed.value);
+    // A wait worked out at the old speed is worked out again.
+    if (reader) [reader.wait, reader.ending] = [null, false];
     speedValue.textContent = `${readingSpeed} words a minute`;
     try {
       localStorage.setItem("storyReadingSpeed", speed.value);
@@ -1564,6 +1578,7 @@ export function createStoryUI(hooks) {
         if (active && state && !inPicker) {
           renderStoryFeed(streamingText);
           layoutReader();
+          if (!voiceOn) typeOut();
         }
         return true;
       }
