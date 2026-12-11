@@ -59,6 +59,14 @@ Take a panel only when it shows what the story's `direction` says: the right peo
 choice, and nothing that happens differently here. Copy the one used into `stories-art/<id>/originals/` as
 `scene-<name>.png` and note its panel in `prompts.md`. That repository may have another agent's work in it: only read.
 
+## Fixing one thing in a finished picture
+
+For something wrong in an otherwise good picture (a doorway in the middle of a room), do not draw it again:
+`scripts/fix_region.py <stories-art/<id>/fixes/<name>.json> draw` has the local FLUX.2 klein redraw a square crop
+(run it with the same Python as `faces`), you pick a seed, and `apply` pastes it back only inside the area you
+name, with a figure in front cut out and left as it was. Point `art.json` at the fixed file, keep the source,
+commit the fix with its accepted drawing and mask. Year One's `fixes/halloween-feast.json` is the worked example.
+
 ## New pictures with Gemini
 
 For scenes with no painting: endings, and rooms the webcomic does not have. The click-by-click steps are the
