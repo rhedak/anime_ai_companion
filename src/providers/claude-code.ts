@@ -253,7 +253,9 @@ export class ClaudeCodeProvider implements Provider {
         "--permission-prompt-tool", "stdio",
       );
       if (allowedTools.length > 0) args.push("--allowedTools", allowedTools.join(","));
-      if (permissionMode !== "manual") args.push("--permission-mode", permissionMode);
+      // Always say which mode, Ask included: with the user's settings loaded (skills or /setup), their own
+      // `permissions.defaultMode` (auto, bypassPermissions) would otherwise decide, and nothing would be asked.
+      args.push("--permission-mode", permissionMode === "manual" ? "default" : permissionMode);
       // Her own opt-in, separate from /setup: the extension and its tools, not the user's other MCP servers.
       if (claudeChrome) args.push("--chrome");
       // Built-in browser MCP server (loopback, token-protected). --strict-mcp-config stays on unless /setup is on.
