@@ -288,11 +288,11 @@ export function createStoryUI(hooks) {
 
   /** Auto types the text at a reading speed, in words a minute, and moves on a second later. Both are remembered. */
   let autoOn = false;
-  let readingSpeed = 180;
+  let readingSpeed = 200;
   try {
     autoOn = localStorage.getItem("storyAuto") === "1";
     const saved = Number(localStorage.getItem("storyReadingSpeed"));
-    if (saved >= 80 && saved <= 400) readingSpeed = saved;
+    if (saved >= 80 && saved <= 600) readingSpeed = saved;
   } catch {}
   let autoFrame = 0;
   let autoLast = 0;
