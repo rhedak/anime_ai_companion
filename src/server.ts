@@ -50,6 +50,7 @@ import { createPersonaService } from "./persona-service.ts";
 import { createStudioService } from "./studio-service.ts";
 import { BROWSER_TOOLS, createBrowserService } from "./browser-service.ts";
 import { createStoryService } from "./story-service.ts";
+import { createStoryInstaller, storyIndexUrl } from "./story-install.ts";
 import { createNotes } from "./notes.ts";
 import { createQueueService } from "./queue-service.ts";
 import { createSkillsService } from "./skills-service.ts";
@@ -606,6 +607,8 @@ const remoteAsks = createRemoteAsks({ computerOnline: () => [...clients].some((c
 /** The id of the allowed phone behind a network socket (none for one that came in with the old link), so `/phone revoke` can close it. */
 const socketDevice = new WeakMap<WebSocket, string>();
 
+/** Stories to download (the packs site's stories.json): listed only when the picker asks, fetched only after the player's yes. */
+const storyInstaller = createStoryInstaller({ destDir: join(dataDir, "stories"), indexUrl: storyIndexUrl() });
 const story = createStoryService({
   bundledStoriesDir: join(root, "stories"),
   userStoriesDir: join(dataDir, "stories"),
@@ -664,6 +667,8 @@ const server = createServer(
     storyBg: (storyId, bgId) => story.resolveBg(storyId, bgId),
     storyProtagonist: (storyId) => story.resolveProtagonist(storyId),
     storyEnding: (storyId, endingId) => story.resolveEnding(storyId, endingId),
+    storyScene: (storyId, artId) => story.resolveScene(storyId, artId),
+    storySprite: (storyId, charId, stem) => story.resolveSprite(storyId, charId, stem),
   }),
 );
 
@@ -2195,6 +2200,23 @@ wss.on("connection", (ws) => {
       ws.send(JSON.stringify({ type: "story-catalog", stories: story.getCatalog() }));
       const active = story.getClientState();
       if (active) ws.send(JSON.stringify({ type: "story-state", state: active }));
+    } else if (msg.type === "story-remote") {
+      // The player opened "Stories to download": the list is fetched now, and nothing else.
+      const listed = await storyInstaller.list();
+      if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(listed.ok ? { type: "story-remote", stories: listed.stories } : { type: "story-remote", stories: [], error: listed.reason }));
+    } else if (msg.type === "story-install" && typeof msg.storyId === "string") {
+      // Sent by the page only after the player said yes to the size and the host.
+      const id = msg.storyId;
+      const installed = await storyInstaller.install(id, (event) => {
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: "story-install-progress", ...event }));
+      });
+      if (!installed.ok) {
+        if (ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: "story-install-progress", id, phase: "error", message: installed.reason }));
+      } else {
+        broadcast({ type: "story-catalog", stories: story.getCatalog() });
+        const listed = await storyInstaller.list(false);
+        if (listed.ok && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: "story-remote", stories: listed.stories }));
+      }
     } else if (msg.type === "story-start" && typeof msg.storyId === "string") {
       const res = story.startNew(msg.storyId, typeof msg.protagonistName === "string" ? msg.protagonistName : undefined);
       if (!res.ok) ws.send(JSON.stringify({ type: "story-error", message: res.error }));

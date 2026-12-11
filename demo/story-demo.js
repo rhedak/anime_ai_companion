@@ -4,10 +4,14 @@
  * handcrafted beat prose + clickable choices, and persists saves in localStorage.
  */
 
+import { beatArt, beatScript, justArrived, openBranches, whenLabel, takePictures } from "../public/story-rules.js";
+import { PACKS_SITE } from "./remote-packs.js";
+
 const DOWNLOAD_URL = "https://rhedak.github.io/anime_ai_companion/download.html";
 
 /**
- * Handcrafted beat prose + speaker + choice labels for the offline demo edition of `university-town`.
+ * Handcrafted beat prose + speaker + choice labels for the offline demo edition of `university-town`. Another story carries its own, in
+ * its beats' `script` and its choices' `label` (`beatScript` in `public/story-rules.js`), which win over these.
  * `{name}` is replaced with the player's chosen protagonist name.
  */
 const SCRIPTED_BEATS = {
@@ -179,6 +183,54 @@ const SCRIPTED_BEATS = {
   },
 };
 
+/** The button text of a choice: the story's own `label`, the handwritten one for the bundled story, or the intent the brain is given. */
+function choiceLabel(manifest, beat, index) {
+  const branch = beat.branches[index];
+  const own = typeof branch?.label === "string" && branch.label.trim() ? branch.label : null;
+  return own || (manifest.id === "university-town" ? SCRIPTED_BEATS[beat.id]?.choices?.[index] : null) || branch?.intent || "";
+}
+
+// Stories to download: the packs site's stories.json, and beside it each story's loose files (`stories/<id>/story.json`, its pictures and a
+// `files.json` that lists them), because a page cannot fetch the release archive the app downloads. What comes from there is data from another
+// server: ids and file names are checked against the same shapes the app accepts, and nothing is fetched from any other address.
+const STORY_ID = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+const STORY_FILE = /^(?:protagonist\.(?:webp|png|jpg|jpeg)|(backgrounds|endings|scenes)\/([a-z0-9][a-z0-9_-]{0,47})\.(?:webp|png|jpg|jpeg)|sprites\/([a-z0-9][a-z0-9_-]{0,47})\/((?:neutral|happy|shy|surprised|sad|angry|thinking)(?:-blink|-talk[1-3])?)\.(?:webp|png|jpg|jpeg))$/;
+const REMOTE_KEY = "demoStoryRemote";
+const oneLine = (value, max) => (typeof value === "string" ? value.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+/**
+ * The pictures of a downloaded story, as the demo's assets want them: every address under that story's folder on the site.
+ * @param {string} base the story's folder on the site, ending in /
+ * @param {unknown} files the names its files.json lists
+ */
+export function remoteStoryAssets(base, files) {
+  /** @type {{ backgrounds: string[], endings: string[], scenes: string[], urls: Record<string, string>, protagonist: string | null, sprites: Record<string, Record<string, string>> }} */
+  const out = { backgrounds: [], endings: [], scenes: [], urls: {}, protagonist: null, sprites: {} };
+  for (const name of Array.isArray(files) ? files.slice(0, 600) : []) {
+    const m = typeof name === "string" ? STORY_FILE.exec(name) : null;
+    if (!m) continue;
+    const url = new URL(name.split("/").map(encodeURIComponent).join("/"), base).href;
+    if (name.startsWith("protagonist.")) out.protagonist ??= url;
+    else if (m[1] && !out.urls[`${m[1]}/${m[2]}`]) {
+      out[/** @type {"backgrounds" | "endings" | "scenes"} */ (m[1])].push(m[2]);
+      out.urls[`${m[1]}/${m[2]}`] = url;
+    } else if (m[3]) (out.sprites[m[3]] ??= {})[m[4]] ??= url;
+  }
+  return out;
+}
+
+/**
+ * The story a link asks for: `?story=<id>`. Anything that is not the shape of a story id is ignored.
+ * @param {string} search `location.search`
+ */
+export function wantedStoryFromSearch(search) {
+  let value = "";
+  try {
+    value = (new URLSearchParams(search).get("story") ?? "").trim().toLowerCase();
+  } catch {}
+  return STORY_ID.test(value) ? value : "";
+}
+
 function cleanName(raw, fallback = "Ren") {
   const s = String(raw || "").replace(/\s+/g, " ").trim();
   return /^[\p{L}\p{N} .'’_-]{1,24}$/u.test(s) && /[\p{L}\p{N}]/u.test(s) ? s : fallback;
@@ -207,21 +259,120 @@ function removeLocal(key) {
 
 /**
  * Creates an in-browser Story mode controller for `demo/local-socket.js`.
- * @param {{ storiesPromise: Promise<any[]>; packsPromise: Promise<Record<string, any>>; storyAssetsPromise?: Promise<{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null }>; out: (msg: any) => void }} opts
+ * `storySite` and `fetchJson` are where stories to download come from (the packs site), and how they are fetched; only on the visitor's request.
+ * @param {{ storySite?: string; fetchJson?: (url: string) => Promise<any>; storiesPromise: Promise<any[]>; packsPromise: Promise<Record<string, any>>; storyAssetsPromise?: Promise<{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; scenes?: Record<string, string[]>; protagonist: string | null; protagonists?: Record<string, string>; sprites?: Record<string, Record<string, Record<string, string>>> }>; out: (msg: any) => void }} opts
  */
-export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromise = Promise.resolve({ backgrounds: {}, endings: {}, protagonist: null }), out }) {
+export function createDemoStory({
+  storySite = PACKS_SITE,
+  fetchJson = (url) => fetch(url, { signal: AbortSignal.timeout(15000) }).then((res) => (res.ok ? res.json() : Promise.reject(new Error(`the site answered ${res.status}`)))),
+  storiesPromise,
+  packsPromise,
+  storyAssetsPromise = Promise.resolve({ backgrounds: {}, endings: {}, scenes: {}, protagonist: null }),
+  out,
+}) {
   let manifests = [];
   let packs = {};
-  /** @type {{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; protagonist: string | null }} */
-  let storyAssets = { backgrounds: {}, endings: {}, protagonist: null };
-  let ready = false;
+  /** @type {{ backgrounds: Record<string, string[]>; endings?: Record<string, string[]>; scenes?: Record<string, string[]>; protagonist: string | null; protagonists?: Record<string, string>; sprites?: Record<string, Record<string, Record<string, string>>> }} */
+  let storyAssets = { backgrounds: {}, endings: {}, scenes: {}, protagonist: null };
+  /** @type {Promise<void> | null} */
+  let loaded = null;
   let activeManifest = null;
   let state = null;
+  /** The bundled stories' ids: a downloaded story never replaces one. */
+  let bundledIds = new Set();
+  /** Downloaded stories' picture addresses, by story id. */
+  /** @type {Record<string, { urls: Record<string, string>, notice: string }>} */
+  const remoteUrls = {};
+  /** The last list from the site, by id. */
+  /** @type {Record<string, any>} */
+  let remoteEntries = {};
 
-  async function ensureLoaded() {
-    if (ready) return;
+  /** Once, however many ask at the same time (a link opens a story while the page asks for the list). */
+  function ensureLoaded() {
+    return (loaded ??= load());
+  }
+
+  async function load() {
     [manifests, packs, storyAssets] = await Promise.all([storiesPromise, packsPromise, storyAssetsPromise]);
-    ready = true;
+    manifests = [...manifests];
+    storyAssets = { ...storyAssets, backgrounds: { ...storyAssets.backgrounds }, endings: { ...storyAssets.endings }, scenes: { ...storyAssets.scenes }, protagonists: { ...storyAssets.protagonists }, sprites: { ...storyAssets.sprites } };
+    bundledIds = new Set(manifests.map((m) => m.id));
+    // Stories downloaded on an earlier visit: kept in this browser, their pictures still on the site.
+    for (const id of readLocal(REMOTE_KEY) || []) {
+      const kept = typeof id === "string" && STORY_ID.test(id) ? readLocal(`${REMOTE_KEY}:${id}`) : null;
+      if (kept?.manifest?.id === id) addRemote(kept.manifest, kept.base, kept.files, kept.notice);
+    }
+  }
+
+  /** Puts a downloaded story among the playable ones, with its pictures on the site. */
+  function addRemote(manifest, base, files, notice = "") {
+    if (bundledIds.has(manifest.id)) return;
+    const assets = remoteStoryAssets(base, files);
+    manifests = [...manifests.filter((m) => m.id !== manifest.id), manifest];
+    storyAssets.backgrounds[manifest.id] = assets.backgrounds;
+    storyAssets.endings[manifest.id] = assets.endings;
+    storyAssets.scenes[manifest.id] = assets.scenes;
+    storyAssets.sprites[manifest.id] = assets.sprites;
+    if (assets.protagonist) storyAssets.protagonists[manifest.id] = assets.protagonist;
+    else delete storyAssets.protagonists[manifest.id];
+    remoteUrls[manifest.id] = { urls: assets.urls, notice: oneLine(notice, 500) };
+  }
+
+  /** A picture of a story: its own address on the site for a downloaded story, the staged file for a bundled one. */
+  function storyPicture(storyId, kind, id) {
+    const remote = remoteUrls[storyId];
+    if (remote) return remote.urls[`${kind}/${id}`] ?? null;
+    return `stories/${encodeURIComponent(storyId)}/${kind}/${encodeURIComponent(id)}.webp`;
+  }
+
+  /** The site's story list, as the picker shows it. */
+  async function remoteList() {
+    const site = new URL(storySite);
+    const index = await fetchJson(new URL("stories.json", site).href);
+    const list = Array.isArray(index?.stories) ? index.stories.slice(0, 200) : [];
+    const kept = readLocal(REMOTE_KEY) || [];
+    remoteEntries = {};
+    const stories = [];
+    for (const e of list) {
+      if (!e || typeof e.id !== "string" || !STORY_ID.test(e.id) || remoteEntries[e.id]) continue;
+      const version = oneLine(e.version, 20) || "1";
+      const here = kept.includes(e.id) ? readLocal(`${REMOTE_KEY}:${e.id}`)?.version ?? null : null;
+      const bytes = Number(e.sizes?.filesBytes ?? e.sizes?.archiveBytes) || 0;
+      const item = {
+        id: e.id,
+        title: oneLine(e.title, 120) || e.id,
+        subtitle: oneLine(e.subtitle, 160) || undefined,
+        blurb: oneLine(e.blurb, 600) || undefined,
+        notice: oneLine(e.notice, 400) || undefined,
+        credit: oneLine(e.credit, 300) || undefined,
+        aiMade: e.aiMade === true,
+        version,
+        bytes,
+        host: site.hostname,
+        installed: here,
+        blocked: bundledIds.has(e.id),
+        update: Boolean(here && here !== version),
+        saved: "The demo keeps the story in this browser; its pictures are shown from that site as you play.",
+      };
+      remoteEntries[e.id] = item;
+      stories.push(item);
+    }
+    return stories;
+  }
+
+  async function installRemote(id) {
+    const entry = remoteEntries[id];
+    if (!entry || entry.blocked) throw new Error("Open the list of stories again.");
+    const base = new URL(`stories/${encodeURIComponent(id)}/`, new URL(storySite)).href;
+    const [manifest, files] = await Promise.all([fetchJson(new URL("story.json", base).href), fetchJson(new URL("files.json", base).href)]);
+    if (!manifest || manifest.id !== id || !Array.isArray(manifest.beats) || !manifest.beats.length || !manifest.protagonist || !Array.isArray(manifest.characters)) {
+      throw new Error("The story on the site could not be read.");
+    }
+    const notice = [entry.notice, entry.aiMade ? "Its pictures were made with an image model." : ""].filter(Boolean).join(" ");
+    addRemote(manifest, base, files, notice);
+    const ids = (readLocal(REMOTE_KEY) || []).filter((x) => x !== id);
+    writeLocal(`${REMOTE_KEY}:${id}`, { version: entry.version, manifest, base, files, notice });
+    writeLocal(REMOTE_KEY, [...ids, id]);
   }
 
   function storageKey(storyId, slot) {
@@ -238,6 +389,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
         label: slot.replace(/^slot-/, "Slot "),
         protagonistName: saved.protagonistName,
         day: saved.day,
+        when: whenLabel(saved),
         timeOfDay: saved.timeOfDay,
         locationName: saved.locationName,
         beatId: saved.beatId,
@@ -270,13 +422,33 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
     };
   }
 
-  function buildBeatTurn(manifest, beat, protagonistName) {
-    const script = SCRIPTED_BEATS[beat.id];
+  /**
+   * A story's own sprites (staged from its sprites/ folder) for one character, with the same fallbacks as the server: the emotion, else
+   * neutral; its blink and talking pictures; a thinking glance.
+   */
+  function storySpriteAnims(storyId, charId, emotion) {
+    const stems = storyAssets?.sprites?.[storyId]?.[charId];
+    if (!stems) return null;
+    const base = stems[emotion] ? emotion : stems.neutral ? "neutral" : null;
+    if (!base) return null;
+    const talk = [1, 2, 3].map((n) => stems[`${base}-talk${n}`]).filter(Boolean);
+    const neutralTalk = [1, 2, 3].map((n) => stems[`neutral-talk${n}`]).filter(Boolean);
+    const alt = emotion === "thinking" ? "neutral" : "thinking";
+    return {
+      imageUrl: stems[base],
+      blinkUrl: stems[`${base}-blink`] || stems["neutral-blink"] || null,
+      talkUrls: talk.length ? talk : neutralTalk,
+      altUrl: alt !== base && stems[alt] ? stems[alt] : null,
+    };
+  }
+
+  function buildBeatTurn(manifest, beat, protagonistName, state) {
+    const script = beatScript(beat, state) ?? (manifest.id === "university-town" ? SCRIPTED_BEATS[beat.id] : undefined);
     const speaker = script?.speaker ?? beat.cast[0]?.id ?? "narrator";
     const emotion = script?.emotion ?? beat.cast[0]?.emotion ?? "neutral";
     const char = manifest.characters.find((c) => c.id === speaker);
     const speakerName = char ? char.name : speaker === "protagonist" ? protagonistName : "Narrator";
-    const text = (script?.text ?? beat.summary).replaceAll("{name}", protagonistName);
+    const { text, marks } = takePictures((script?.text ?? beat.summary).replaceAll("{name}", protagonistName));
     const loc = manifest.locations[beat.locationId] ?? { name: beat.locationId };
     return {
       role: "story",
@@ -284,8 +456,10 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
       speakerName,
       emotion,
       text,
+      ...(marks.length ? { art: marks } : {}),
       beatId: beat.id,
       day: beat.day,
+      when: whenLabel(beat),
       timeOfDay: beat.timeOfDay,
       locationName: loc.name,
       timestamp: Date.now(),
@@ -295,15 +469,16 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
   function toClientState() {
     if (!activeManifest || !state) return null;
     const beat = activeManifest.beats.find((b) => b.id === state.beatId) ?? activeManifest.beats[0];
-    const script = SCRIPTED_BEATS[beat.id];
     const loc = activeManifest.locations[beat.locationId] ?? { name: beat.locationId };
-    const choices = (beat.branches || []).map((br, idx) => ({
-      index: idx,
-      label: script?.choices?.[idx] || br.intent,
-    }));
+    // Only the choices whose condition holds, each keeping its place in the story's list (that index is what the page sends back).
+    const open = openBranches(beat, state);
+    const choices = (beat.branches || []).flatMap((br, idx) => (open.includes(br) ? [{ index: idx, label: choiceLabel(activeManifest, beat, idx) }] : []));
     const cast = (state.cast || []).map((m) => {
       const char = activeManifest.characters.find((c) => c.id === m.id);
-      const anim = char ? resolveSpriteAnims(char.pack, m.emotion) : { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null };
+      const anim =
+        (m.look ? storySpriteAnims(activeManifest.id, m.look, m.emotion) : null) ??
+        storySpriteAnims(activeManifest.id, m.id, m.emotion) ??
+        (char ? resolveSpriteAnims(char.pack, m.emotion) : { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null });
       return {
         id: m.id,
         name: char?.name ?? m.id,
@@ -313,23 +488,38 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
         ...anim,
       };
     });
+    const lead = activeManifest.characters?.[0];
+    const iconImageUrl = lead ? (storySpriteAnims(activeManifest.id, lead.id, "neutral")?.imageUrl ?? resolveSprite(lead.pack, "neutral")) : null;
     const bgs = storyAssets?.backgrounds?.[activeManifest.id] || [];
-    const bgUrl = loc.bg && bgs.includes(loc.bg) ? `stories/${encodeURIComponent(activeManifest.id)}/backgrounds/${encodeURIComponent(loc.bg)}.webp` : null;
+    const bgUrl = loc.bg && bgs.includes(loc.bg) ? storyPicture(activeManifest.id, "backgrounds", loc.bg) : null;
     const ends = storyAssets?.endings?.[activeManifest.id] || [];
     const endingImageUrl =
-      state.ending && ends.includes(state.ending.id)
-        ? `stories/${encodeURIComponent(activeManifest.id)}/endings/${encodeURIComponent(state.ending.id)}.webp`
-        : null;
+      state.ending && ends.includes(state.ending.id) ? storyPicture(activeManifest.id, "endings", state.ending.id) : null;
+    const artId = beatArt(beat, state);
+    const sceneUrl = (id) => (id && (storyAssets?.scenes?.[activeManifest.id] || []).includes(id) ? storyPicture(activeManifest.id, "scenes", id) : null);
+    const sceneImageUrl = sceneUrl(artId);
+    // Which paragraphs of the newest scene have a picture: the marks in its text, or else the beat's own on the last one (-1).
+    const marks = state.turns.findLast((turn) => turn.role === "story")?.art ?? (artId ? [{ at: -1, id: artId }] : []);
+    const sceneShots = justArrived(state.turns, state.beatId)
+      ? marks.flatMap((mark) => (sceneUrl(mark.id) ? [{ at: mark.at, url: sceneUrl(mark.id) }] : []))
+      : [];
     return {
       storyId: activeManifest.id,
       title: activeManifest.title,
       subtitle: activeManifest.subtitle,
       protagonistName: state.protagonistName,
       castNames: (activeManifest.characters ?? []).map((c) => c.name),
+      speechPitch: Object.fromEntries((activeManifest.characters ?? []).map((c) => [c.name, Number(c.speechPitch) || 1])),
       settingLine: [activeManifest.setting?.town, activeManifest.setting?.university].filter(Boolean).join(" & "),
-      protagonistImageUrl: resolveSprite(activeManifest.protagonist.pack, "neutral") || storyAssets?.protagonist || null,
+      protagonistImageUrl:
+        storyAssets?.protagonists?.[activeManifest.id] ||
+        resolveSprite(activeManifest.protagonist.pack, "neutral") ||
+        (storyAssets?.protagonists ? null : storyAssets?.protagonist) ||
+        null,
+      iconImageUrl,
       beatId: state.beatId,
       day: state.day,
+      when: whenLabel(state),
       timeOfDay: state.timeOfDay,
       locationName: loc.name,
       bgUrl,
@@ -339,20 +529,26 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
       speakerName: state.speakerName,
       emotion: state.emotion,
       affection: { ...state.affection },
+      affectionLabel: activeManifest.affectionLabel || "Affection",
       flags: [...state.flags],
       improvTurns: 0,
       maxImprovTurns: activeManifest.maxImprovTurns,
       divergenceScore: 0,
       divergenceThreshold: activeManifest.divergenceThreshold,
+      workModeHandoff: false,
       suggestWorkMode: false,
       ending: state.ending,
       endingImageUrl,
+      sceneImageUrl,
+      sceneShots,
       turns: state.turns,
       busy: false,
       slots: listSlots(activeManifest.id),
       choices,
       demoMode: true,
       demoDownloadUrl: DOWNLOAD_URL,
+      // A downloaded story's own notice: a link goes straight in, past the card that shows it, so the story's text starts with it.
+      notice: remoteUrls[activeManifest.id]?.notice ?? "",
     };
   }
 
@@ -365,6 +561,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
         subtitle: m.subtitle,
         blurb: m.blurb,
         defaultProtagonistName: m.protagonist.defaultName,
+        fixedProtagonistName: m.protagonist.fixedName === true,
         protagonistPack: m.protagonist.pack,
         characters: m.characters.map((c) => ({ id: c.id, name: c.name, pack: c.pack, role: c.role })),
         source: "bundled",
@@ -375,6 +572,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
               label: "Auto-save",
               protagonistName: auto.protagonistName,
               day: auto.day,
+              when: whenLabel(auto),
               timeOfDay: auto.timeOfDay,
               locationName: auto.locationName,
               beatId: auto.beatId,
@@ -400,7 +598,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
   function enterBeat(manifest, prevState, beatId) {
     const beat = manifest.beats.find((b) => b.id === beatId) ?? manifest.beats[0];
     const loc = manifest.locations[beat.locationId] ?? { name: beat.locationId };
-    const turn = buildBeatTurn(manifest, beat, prevState.protagonistName);
+    const turn = buildBeatTurn(manifest, beat, prevState.protagonistName, prevState);
     const cast = beat.cast.map((m) => ({
       ...m,
       emotion: m.id === turn.speaker ? turn.emotion : m.emotion,
@@ -409,6 +607,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
       ...prevState,
       beatId: beat.id,
       day: beat.day,
+      when: whenLabel(beat),
       timeOfDay: beat.timeOfDay,
       locationId: beat.locationId,
       locationName: loc.name,
@@ -424,10 +623,99 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
     return next;
   }
 
+  /** A new game of a story, from its first beat. */
+  function startStory(m, name) {
+    activeManifest = m;
+    const affection = {};
+    for (const c of m.characters) affection[c.id] = 0;
+    const base = {
+      storyId: m.id,
+      protagonistName: m.protagonist.fixedName === true ? cleanName(m.protagonist.defaultName) : cleanName(name, m.protagonist.defaultName),
+      beatId: m.startBeat,
+      day: 1,
+      timeOfDay: "Morning",
+      locationId: "",
+      locationName: "",
+      cast: [],
+      speaker: "narrator",
+      speakerName: "Narrator",
+      emotion: "neutral",
+      affection,
+      flags: [],
+      ending: null,
+      turns: [],
+      updatedAt: Date.now(),
+    };
+    state = enterBeat(m, base, m.startBeat);
+  }
+
+  function resumeStory(m, saved) {
+    activeManifest = m;
+    state = saved;
+    writeLocal(storageKey(m.id, "auto"), state);
+  }
+
+  /**
+   * What a link (`?story=<id>`) does. Following it is the visitor's yes: a story on the packs site is fetched at once (again when the site has a
+   * newer version), and they are put straight into it, where they left off or, after an ending or the first time, at the start.
+   * @param {string} id
+   * @param {(state: { phase: "download", name: string, host: string }) => void} [onProgress] called when something has to be fetched
+   * @returns {Promise<string | null>} null, or why it could not be opened
+   */
+  async function openFromLink(id, onProgress = () => {}) {
+    await ensureLoaded();
+    let problem = "";
+    if (!bundledIds.has(id)) {
+      try {
+        const entry = (await remoteList()).find((e) => e.id === id);
+        if (entry && (!entry.installed || entry.update)) {
+          onProgress({ phase: "download", name: entry.title, host: entry.host });
+          await installRemote(id);
+        }
+      } catch (err) {
+        // A copy from an earlier visit is still played.
+        problem = `The story in the link could not be downloaded from ${new URL(storySite).hostname}: ${err instanceof Error ? err.message : "unknown error"}`;
+      }
+    }
+    const m = manifests.find((x) => x.id === id);
+    if (!m) return problem || `There is no story called "${id}" for this link to open.`;
+    const saved = readLocal(storageKey(id, "auto"));
+    if (saved && !saved.ending) resumeStory(m, saved);
+    else startStory(m);
+    out({ type: "story-state", state: toClientState(), open: true });
+    emitCatalog();
+    return null;
+  }
+
   return {
+    openFromLink,
     async handle(msg) {
       if (!msg || typeof msg.type !== "string" || !msg.type.startsWith("story-")) return false;
       await ensureLoaded();
+
+      if (msg.type === "story-remote") {
+        try {
+          out({ type: "story-remote", stories: await remoteList() });
+        } catch {
+          out({ type: "story-remote", stories: [], error: `The list of stories could not be loaded from ${new URL(storySite).hostname}.` });
+        }
+        return true;
+      }
+
+      if (msg.type === "story-install" && typeof msg.storyId === "string") {
+        const id = msg.storyId;
+        try {
+          out({ type: "story-install-progress", id, phase: "download" });
+          await installRemote(id);
+          out({ type: "story-install-progress", id, phase: "done" });
+          emitCatalog();
+          remoteEntries[id] = { ...remoteEntries[id], installed: remoteEntries[id].version, update: false };
+          out({ type: "story-remote", stories: Object.values(remoteEntries) });
+        } catch (err) {
+          out({ type: "story-install-progress", id, phase: "error", message: `The story could not be downloaded: ${err instanceof Error ? err.message : "unknown error"}` });
+        }
+        return true;
+      }
 
       if (msg.type === "story-catalog") {
         emitCatalog();
@@ -441,28 +729,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
           out({ type: "story-error", message: `Story "${msg.storyId}" is not available in the demo.` });
           return true;
         }
-        activeManifest = m;
-        const affection = {};
-        for (const c of m.characters) affection[c.id] = 0;
-        const base = {
-          storyId: m.id,
-          protagonistName: cleanName(msg.protagonistName, m.protagonist.defaultName),
-          beatId: m.startBeat,
-          day: 1,
-          timeOfDay: "Morning",
-          locationId: "",
-          locationName: "",
-          cast: [],
-          speaker: "narrator",
-          speakerName: "Narrator",
-          emotion: "neutral",
-          affection,
-          flags: [],
-          ending: null,
-          turns: [],
-          updatedAt: Date.now(),
-        };
-        state = enterBeat(m, base, m.startBeat);
+        startStory(m, msg.protagonistName);
         emitState();
         emitCatalog();
         return true;
@@ -476,9 +743,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
           out({ type: "story-error", message: "That saved game could not be found." });
           return true;
         }
-        activeManifest = m;
-        state = saved;
-        writeLocal(storageKey(m.id, "auto"), state);
+        resumeStory(m, saved);
         emitState();
         return true;
       }
@@ -487,9 +752,9 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
         if (!activeManifest || !state) return true;
         const beat = activeManifest.beats.find((b) => b.id === state.beatId);
         const branch = beat?.branches?.[msg.index];
-        if (!beat || !branch) return true;
-        const script = SCRIPTED_BEATS[beat.id];
-        const chosenText = script?.choices?.[msg.index] || branch.intent;
+        // A closed choice cannot be taken, even by a page that still shows it.
+        if (!beat || !branch || !openBranches(beat, state).includes(branch)) return true;
+        const chosenText = choiceLabel(activeManifest, beat, msg.index);
         const loc = activeManifest.locations[beat.locationId] ?? { name: beat.locationId };
         const nextAffection = { ...state.affection };
         if (branch.affection) {
@@ -515,6 +780,7 @@ export function createDemoStory({ storiesPromise, packsPromise, storyAssetsPromi
               text: chosenText,
               beatId: beat.id,
               day: beat.day,
+              when: whenLabel(beat),
               timeOfDay: beat.timeOfDay,
               locationName: loc.name,
               timestamp: Date.now(),

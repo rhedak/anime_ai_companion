@@ -40,9 +40,9 @@ function fakeRenderer() {
 
 /** A socket with the page's side of it: what the page receives, in order. */
 type FakeModel = { ready(): boolean; chat(messages: { role: string; content: string }[], onPiece: (piece: string) => void): Promise<string>; stop(): void };
-function connect(options: { renderer?: Promise<Renderer>; greeting?: string; packs?: Record<string, PackInfo>; characters?: Record<string, any>; remote?: Record<string, any>; fetchJson?: (url: string) => Promise<unknown>; preload?: (url: string) => Promise<unknown>; want?: string; onLinkPack?: (state: any) => void; onPack?: (name: string | null) => void; model?: FakeModel; pause?: (ms: number) => Promise<void>; restore?: { character?: any; pack?: string | null } | null; onSave?: (saved: any) => void } = {}) {
+function connect(options: { renderer?: Promise<Renderer>; greeting?: string; packs?: Record<string, PackInfo>; characters?: Record<string, any>; remote?: Record<string, any>; fetchJson?: (url: string) => Promise<unknown>; preload?: (url: string) => Promise<unknown>; want?: string; wantStory?: string; stories?: any[]; onLinkStory?: (state: any) => void; onLinkPack?: (state: any) => void; onPack?: (name: string | null) => void; model?: FakeModel; pause?: (ms: number) => Promise<void>; restore?: { character?: any; pack?: string | null } | null; onSave?: (saved: any) => void } = {}) {
   const fake = fakeRenderer();
-  const socket = createLocalSocket({ renderer: options.renderer ?? Promise.resolve(fake.renderer), emotions, reply, greeting: options.greeting ?? "", pause: options.pause ?? (async () => {}), packs: options.packs, characters: options.characters, remote: options.remote, fetchJson: options.fetchJson, preload: options.preload, want: options.want, onLinkPack: options.onLinkPack, onPack: options.onPack, model: options.model, restore: options.restore, onSave: options.onSave });
+  const socket = createLocalSocket({ renderer: options.renderer ?? Promise.resolve(fake.renderer), emotions, reply, greeting: options.greeting ?? "", pause: options.pause ?? (async () => {}), packs: options.packs, characters: options.characters, remote: options.remote, fetchJson: options.fetchJson, preload: options.preload, want: options.want, wantStory: options.wantStory, stories: options.stories, onLinkStory: options.onLinkStory, onLinkPack: options.onLinkPack, onPack: options.onPack, model: options.model, restore: options.restore, onSave: options.onSave });
   const events: any[] = [];
   socket.onmessage = (e) => events.push(JSON.parse(e.data));
   const next = async (match: (e: any) => boolean, from = 0, ms = 3000) => {
@@ -1229,4 +1229,19 @@ test("in the demo her name is the character's while that character's pack is on,
   from = events.length;
   send({ type: "pack-select", name: null });
   assert.equal((await next((e) => e.type === "mode", from)).name, "Risa");
+});
+
+test("a link naming a story opens it at once, without waiting for the drawing code, and an unknown one is said in the chat", async () => {
+  const story = { format: 1, id: "tale", title: "Tale", protagonist: { defaultName: "Ren", pack: "" }, characters: [], locations: { hall: { name: "Hall" } }, startBeat: "a", beats: [{ id: "a", locationId: "hall", cast: [], summary: "Start.", branches: [] }] };
+  const states: any[] = [];
+  const stuck = connect({ renderer: new Promise<Renderer>(() => {}), wantStory: "tale", stories: [story], onLinkStory: (state) => states.push(state) });
+  const open = await stuck.next((e) => e.type === "story-state");
+  assert.equal(open.open, true);
+  assert.equal(open.state.protagonistName, "Ren");
+  assert.deepEqual(states, [{ phase: "done" }]);
+
+  const unknown = connect({ stories: [story], wantStory: "nobody", greeting: GREETING, fetchJson: async () => ({ stories: [] }), onLinkStory: (state) => states.push(state) });
+  await unknown.next((e) => e.type === "notice" && /no story called "nobody"/.test(e.text));
+  assert.equal(states.at(-1)?.phase, "error");
+  assert.ok(unknown.events.findIndex((e) => e.type === "notice") > unknown.events.findIndex((e) => e.type === "history"), "said after the log is filled");
 });

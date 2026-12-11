@@ -1,6 +1,7 @@
 // Shows the frames the backend renders from the anime-character-creator package
 // and animates between them. Anything exposing the same few methods can replace
 // this (e.g. a VRM or Live2D renderer).
+import { createRigAvatar, supportsWebGL2 } from "./rig-avatar.js";
 
 /**
  * The SVG comes from the server, but some of its text is chosen by the model, so it is
@@ -359,27 +360,44 @@ function createPackAvatar(host, onError) {
 export function createAvatar(host, requestFrames, requestGesture, onError = (err) => console.error("avatar frame failed:", err)) {
   const drawn = createDrawnAvatar(host, requestFrames, requestGesture, onError);
   const packed = createPackAvatar(host, onError);
+  const rigged = supportsWebGL2() ? createRigAvatar(host, onError) : null;
   let current = drawn;
+  let activePack = null;
   const state = { emotion: "neutral", talking: false, full: false, version: -1, activity: null };
 
+  function pickRenderer() {
+    if (!activePack) return drawn;
+    // Activity loops (e.g. dancing) play on the frame-pack renderer; otherwise use the 2.5D rig when available.
+    const hasActivityLoop = Boolean(state.activity && activePack.activities?.[state.activity]?.loop?.length);
+    return activePack.rig && rigged && !hasActivityLoop ? rigged : packed;
+  }
+
+  function syncRenderer() {
+    const next = pickRenderer();
+    if (next !== current) {
+      current.setActive(false);
+      current = next;
+      current.setActive(true);
+    }
+    current.setEmotion(state.emotion);
+    current.setTalking(state.talking);
+    current.setActivity(state.activity);
+    current.setFull(state.full);
+    current.setVersion(state.version);
+  }
+
   return {
-    /** The pack to show, or null for the drawn avatar. */
+    /** The pack to show, or null for the drawn avatar. Packs with a validated 2.5D `rig` use WebGL2 when available, falling back to frames otherwise. */
     usePack(info) {
-      const next = info ? packed : drawn;
-      if (next === packed) packed.setPack(info);
-      if (next !== current) {
-        current.setActive(false);
-        current = next;
-        current.setActive(true);
+      activePack = info ?? null;
+      if (activePack) {
+        packed.setPack(activePack);
+        if (activePack.rig && rigged) rigged.setPack(activePack);
       }
-      current.setEmotion(state.emotion);
-      current.setTalking(state.talking);
-      current.setActivity(state.activity);
-      current.setFull(state.full);
-      current.setVersion(state.version);
+      syncRenderer();
     },
     get packed() {
-      return current === packed;
+      return current === packed || current === rigged;
     },
     setVersion(v) {
       state.version = v;
@@ -396,7 +414,7 @@ export function createAvatar(host, requestFrames, requestGesture, onError = (err
     /** The activity she is doing (a word), or null. Its pictures loop for as long as it lasts, if the pack on has them. */
     setActivity(name) {
       state.activity = name;
-      current.setActivity(name);
+      syncRenderer();
     },
     setFull(on) {
       state.full = on;

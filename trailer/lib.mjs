@@ -13,8 +13,8 @@ const CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const FFMPEG = process.env.FFMPEG ?? "ffmpeg";
 
 // ---- the throwaway copy of the app ------------------------------------------------------------------------------
-/** A fresh copy of the app with its own data, a demo project, and a server on `port`. Returns a handle to stop it. */
-export async function startApp({ port = 3801, settings = {}, creatorSrc = resolve(root, "../anime-character-creator/ts/src"), before = async () => {}, env = {} } = {}) {
+/** A fresh copy of the app with its own data, a demo project, and a server on `port`. Returns a handle to stop it. `lan: false` keeps it on this computer (only the /phone scene needs the network). */
+export async function startApp({ port = 3801, settings = {}, creatorSrc = resolve(root, "../anime-character-creator/ts/src"), before = async () => {}, env = {}, lan = true } = {}) {
   const app = join(stageDir, "app");
   rmSync(stageDir, { recursive: true, force: true });
   mkdirSync(join(app, "data"), { recursive: true });
@@ -31,7 +31,7 @@ export async function startApp({ port = 3801, settings = {}, creatorSrc = resolv
   writeFileSync(join(app, "data", "settings.json"), JSON.stringify({ projectDir: demo, ...settings }, null, 2));
   await before(app);
   const log = join(stageDir, "server.log");
-  const proc = spawn(process.execPath, ["src/server.ts", "--lan"], {
+  const proc = spawn(process.execPath, ["src/server.ts", ...(lan ? ["--lan"] : [])], {
     cwd: app,
     env: { ...process.env, PORT: String(port), CREATOR_SRC: creatorSrc, ANAICO_HOME: join(stageDir, "home"), ...env },
     stdio: ["ignore", "pipe", "pipe"],

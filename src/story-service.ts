@@ -15,13 +15,17 @@ import {
   parseStoryOutput,
   resolveStoryBgPath,
   resolveStoryEndingPath,
+  resolveStoryScenePath,
   resolveStoryProtagonistPath,
+  resolveStorySpritePath,
+  whenLabel,
   writeSaveFile,
   type StoryCatalogItem,
   type StoryEmotion,
   type StoryManifest,
   type StorySaveState,
 } from "./story.ts";
+import { beatArt, justArrived } from "../public/story-rules.js";
 
 export interface StoryServiceDeps {
   bundledStoriesDir: string;
@@ -54,12 +58,17 @@ export interface StoryClientState {
   title: string;
   subtitle?: string;
   protagonistName: string;
+  speechPitch?: Record<string, number>;
   /** For the credits roll. */
   castNames: string[];
   settingLine: string;
   protagonistImageUrl: string | null;
+  /** The first character's picture, whose face is the tab's icon while the story is on screen. */
+  iconImageUrl: string | null;
   beatId: string;
   day: number;
+  /** "Day N", or the story's own label for this beat's time. */
+  when: string;
   timeOfDay: string;
   locationName: string;
   bgUrl: string | null;
@@ -69,14 +78,21 @@ export interface StoryClientState {
   speakerName: string;
   emotion: StoryEmotion;
   affection: Record<string, number>;
+  affectionLabel: string;
   flags: string[];
   improvTurns: number;
   maxImprovTurns: number;
   divergenceScore: number;
   divergenceThreshold: number;
+  /** False when the story keeps the Work mode suggestion away (then divergence is not shown). */
+  workModeHandoff: boolean;
   suggestWorkMode: boolean;
   ending: { id: string; title: string } | null;
   endingImageUrl: string | null;
+  /** The current scene's own picture, if it has one for this route. */
+  sceneImageUrl: string | null;
+  /** Which paragraphs of the newest scene have a picture (-1 the last one): the characters show on every other. */
+  sceneShots: Array<{ at: number; url: string }>;
   turns: StorySaveState["turns"];
   busy: boolean;
   slots: ReturnType<typeof listSaveSlots>;
@@ -99,14 +115,12 @@ function resolvePackFrameUrl(pack: string, emotion: StoryEmotion, userPacksDir: 
   return null;
 }
 
-function resolvePackAnimationUrls(pack: string, emotion: StoryEmotion, userPacksDir: string, bundledPacksDir: string): {
-  imageUrl: string | null;
-  blinkUrl: string | null;
-  talkUrls: string[];
-  altUrl: string | null;
-} {
+type SpriteUrls = { imageUrl: string | null; blinkUrl: string | null; talkUrls: string[]; altUrl: string | null };
+const NO_SPRITE: SpriteUrls = { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null };
+
+function resolvePackAnimationUrls(pack: string, emotion: StoryEmotion, userPacksDir: string, bundledPacksDir: string): SpriteUrls {
   const imageUrl = resolvePackFrameUrl(pack, emotion, userPacksDir, bundledPacksDir);
-  if (!imageUrl || !VALID_PACK.test(pack)) return { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null };
+  if (!imageUrl || !VALID_PACK.test(pack)) return NO_SPRITE;
   let dir: string | null = null;
   for (const root of [userPacksDir, bundledPacksDir]) {
     const candidate = path.join(root, pack);
@@ -116,9 +130,18 @@ function resolvePackAnimationUrls(pack: string, emotion: StoryEmotion, userPacks
     }
   }
   if (!dir) return { imageUrl, blinkUrl: null, talkUrls: [], altUrl: null };
-  const has = (stem: string) => fs.existsSync(path.join(dir!, `${stem}.webp`));
-  const urlOf = (stem: string) => `/pack-frame/${encodeURIComponent(pack)}/${encodeURIComponent(stem)}/full`;
+  return animationUrls(
+    emotion,
+    (stem) => fs.existsSync(path.join(dir!, `${stem}.webp`)),
+    (stem) => `/pack-frame/${encodeURIComponent(pack)}/${encodeURIComponent(stem)}/full`,
+  );
+}
+
+/** The pictures of one sprite, whichever folder they come from: the emotion (or neutral), its blink, its talking set and a glance. */
+function animationUrls(emotion: StoryEmotion, has: (stem: string) => boolean, urlOf: (stem: string) => string): SpriteUrls {
+  if (!has(emotion) && !has("neutral")) return NO_SPRITE;
   const baseStem = has(emotion) ? emotion : "neutral";
+  const imageUrl = urlOf(baseStem);
   const blinkUrl = has(`${baseStem}-blink`) ? urlOf(`${baseStem}-blink`) : has("neutral-blink") ? urlOf("neutral-blink") : null;
   const talkUrls: string[] = [];
   for (const n of [1, 2, 3]) {
@@ -164,9 +187,16 @@ export function createStoryService(deps: StoryServiceDeps) {
     const cast: StorySpriteView[] = state.cast.map((m) => {
       const char = manifest!.characters.find((c) => c.id === m.id);
       const pack = char?.pack ?? "";
-      const anim = pack
-        ? resolvePackAnimationUrls(pack, m.emotion, deps.userPacksDir, deps.bundledPacksDir)
-        : { imageUrl: null, blinkUrl: null, talkUrls: [], altUrl: null };
+      // The story's own sprites first (the scene's look of the character, else their own); a picture pack only for one the story has none for.
+      const ownSprites = (folder: string) =>
+        animationUrls(
+          m.emotion,
+          (stem) => resolveStorySpritePath(manifest!.id, folder, stem, deps.bundledStoriesDir, deps.userStoriesDir) !== null,
+          (stem) => `/story-sprite/${encodeURIComponent(manifest!.id)}/${encodeURIComponent(folder)}/${encodeURIComponent(stem)}`,
+        );
+      const looked = m.look ? ownSprites(m.look) : NO_SPRITE;
+      const own = looked.imageUrl ? looked : ownSprites(m.id);
+      const anim = own.imageUrl ? own : pack ? resolvePackAnimationUrls(pack, m.emotion, deps.userPacksDir, deps.bundledPacksDir) : NO_SPRITE;
       return {
         id: m.id,
         name: char?.name ?? m.id,
@@ -176,14 +206,26 @@ export function createStoryService(deps: StoryServiceDeps) {
         ...anim,
       };
     });
-    const protagonistImageUrl =
-      resolvePackFrameUrl(manifest.protagonist.pack, "neutral", deps.userPacksDir, deps.bundledPacksDir) ||
-      (resolveStoryProtagonistPath(manifest.id, deps.bundledStoriesDir, deps.userStoriesDir)
-        ? `/story-protagonist/${encodeURIComponent(manifest.id)}`
-        : null);
+    const protagonistImageUrl = resolveStoryProtagonistPath(manifest.id, deps.bundledStoriesDir, deps.userStoriesDir)
+      ? `/story-protagonist/${encodeURIComponent(manifest.id)}`
+      : resolvePackFrameUrl(manifest.protagonist.pack, "neutral", deps.userPacksDir, deps.bundledPacksDir);
+    const lead = manifest.characters[0];
+    const iconImageUrl = !lead
+      ? null
+      : resolveStorySpritePath(manifest.id, lead.id, "neutral", deps.bundledStoriesDir, deps.userStoriesDir)
+        ? `/story-sprite/${encodeURIComponent(manifest.id)}/${encodeURIComponent(lead.id)}/neutral`
+        : lead.pack
+          ? resolvePackFrameUrl(lead.pack, "neutral", deps.userPacksDir, deps.bundledPacksDir)
+          : null;
     const endingImageUrl =
       state.ending && resolveStoryEndingPath(manifest.id, state.ending.id, deps.bundledStoriesDir, deps.userStoriesDir)
         ? `/story-ending/${encodeURIComponent(manifest.id)}/${encodeURIComponent(state.ending.id)}`
+        : null;
+    const beat = manifest.beats.find((b) => b.id === state!.beatId);
+    const artId = beat ? beatArt(beat, state) : null;
+    const sceneImageUrl =
+      artId && resolveStoryScenePath(manifest.id, artId, deps.bundledStoriesDir, deps.userStoriesDir)
+        ? `/story-scene/${encodeURIComponent(manifest.id)}/${encodeURIComponent(artId)}`
         : null;
     return {
       storyId: manifest.id,
@@ -191,10 +233,13 @@ export function createStoryService(deps: StoryServiceDeps) {
       subtitle: manifest.subtitle,
       protagonistName: state.protagonistName,
       castNames: manifest.characters.map((c) => c.name),
+      speechPitch: Object.fromEntries(manifest.characters.map((c) => [c.name, c.speechPitch ?? 1])),
       settingLine: [manifest.setting.town, manifest.setting.university].filter(Boolean).join(" & "),
       protagonistImageUrl,
+      iconImageUrl,
       beatId: state.beatId,
       day: state.day,
+      when: whenLabel(state),
       timeOfDay: state.timeOfDay,
       locationName: state.locationName,
       bgUrl,
@@ -204,14 +249,20 @@ export function createStoryService(deps: StoryServiceDeps) {
       speakerName: state.speakerName,
       emotion: state.emotion,
       affection: { ...state.affection },
+      affectionLabel: manifest.affectionLabel,
       flags: [...state.flags],
       improvTurns: state.improvTurns,
       maxImprovTurns: manifest.maxImprovTurns,
       divergenceScore: state.divergenceScore,
       divergenceThreshold: manifest.divergenceThreshold,
+      workModeHandoff: manifest.workModeHandoff,
       suggestWorkMode: state.suggestWorkMode,
       ending: state.ending,
       endingImageUrl,
+      sceneImageUrl,
+      // What the brain writes cannot be matched to a paragraph, so the picture goes with the last one of a scene's opening: the
+      // moment it stops at. A reply to the player has none.
+      sceneShots: sceneImageUrl && justArrived(state.turns, state.beatId) ? [{ at: -1, url: sceneImageUrl }] : [],
       turns: state.turns,
       busy,
       slots: listSaveSlots(deps.savesDir, manifest.id),
@@ -248,6 +299,7 @@ export function createStoryService(deps: StoryServiceDeps) {
             text,
             beatId: state.beatId,
             day: state.day,
+            when: whenLabel(state),
             timeOfDay: state.timeOfDay,
             locationName: state.locationName,
             timestamp: Date.now(),
@@ -338,6 +390,7 @@ export function createStoryService(deps: StoryServiceDeps) {
       text: trimmed,
       beatId: state.beatId,
       day: state.day,
+      when: whenLabel(state),
       timeOfDay: state.timeOfDay,
       locationName: state.locationName,
       timestamp: Date.now(),
@@ -386,7 +439,7 @@ export function createStoryService(deps: StoryServiceDeps) {
       .map(([k, v]) => `${k}: ${v}`)
       .join(", ");
     const flags = state.flags.length ? state.flags.join(", ") : "none";
-    return `${manifest.title} — Day ${state.day} · ${state.timeOfDay} · ${state.locationName} (beat: ${state.beatId}). Protagonist: ${state.protagonistName}. Affection: ${aff}. Flags: ${flags}. Improv: ${state.improvTurns}/${manifest.maxImprovTurns}, Divergence: ${state.divergenceScore}/${manifest.divergenceThreshold}.`;
+    return `${manifest.title} — ${whenLabel(state)} · ${state.timeOfDay} · ${state.locationName} (beat: ${state.beatId}). Protagonist: ${state.protagonistName}. ${manifest.affectionLabel}: ${aff}. Flags: ${flags}. Improv: ${state.improvTurns}/${manifest.maxImprovTurns}${manifest.workModeHandoff ? `, Divergence: ${state.divergenceScore}/${manifest.divergenceThreshold}` : ""}.`;
   }
 
   function close(): void {
@@ -407,6 +460,9 @@ export function createStoryService(deps: StoryServiceDeps) {
     resolveBg: (storyId: string, bgId: string) => resolveStoryBgPath(storyId, bgId, deps.bundledStoriesDir, deps.userStoriesDir),
     resolveProtagonist: (storyId: string) => resolveStoryProtagonistPath(storyId, deps.bundledStoriesDir, deps.userStoriesDir),
     resolveEnding: (storyId: string, endingId: string) => resolveStoryEndingPath(storyId, endingId, deps.bundledStoriesDir, deps.userStoriesDir),
+    resolveScene: (storyId: string, artId: string) => resolveStoryScenePath(storyId, artId, deps.bundledStoriesDir, deps.userStoriesDir),
+    resolveSprite: (storyId: string, charId: string, stem: string) =>
+      resolveStorySpritePath(storyId, charId, stem, deps.bundledStoriesDir, deps.userStoriesDir),
     close,
   };
 }

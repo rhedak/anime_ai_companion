@@ -40,6 +40,9 @@ export interface HttpDeps {
   storyProtagonist?(storyId: string): string | null;
   /** Resolves a Story mode ending key illustration (CG) image path, or null when not present. */
   storyEnding?(storyId: string, endingId: string): string | null;
+  storyScene?(storyId: string, artId: string): string | null;
+  /** Resolves one of a story's own sprite pictures (`sprites/<character>/<stem>`), or null when not present. */
+  storySprite?(storyId: string, charId: string, stem: string): string | null;
 }
 
 /** The full pack studio's own page and script (docs/pack-studio.md): this computer only. */
@@ -220,13 +223,30 @@ export function createRequestHandler(deps: HttpDeps): (req: IncomingMessage, res
       res.end(body);
       return;
     }
-    const storyEnd = /^\/story-ending\/([^/]+)\/([^/]+)$/.exec(path);
+    const storyEnd = /^\/story-(ending|scene)\/([^/]+)\/([^/]+)$/.exec(path);
     if (storyEnd) {
       let storyId = "", endingId = "";
       try {
-        [storyId, endingId] = [decodeURIComponent(storyEnd[1]), decodeURIComponent(storyEnd[2])];
+        [storyId, endingId] = [decodeURIComponent(storyEnd[2]), decodeURIComponent(storyEnd[3])];
       } catch {}
-      const resolved = deps.storyEnding?.(storyId, endingId) ?? null;
+      const resolved = (storyEnd[1] === "scene" ? deps.storyScene : deps.storyEnding)?.(storyId, endingId) ?? null;
+      const body = resolved ? await readFile(resolved).catch(() => null) : null;
+      if (!resolved || !body) {
+        res.writeHead(404).end("Not found");
+        return;
+      }
+      res.writeHead(200, { "content-type": frameMime(resolved), "cache-control": "no-cache", ...headers });
+      res.end(body);
+      return;
+    }
+    const storySprite = /^\/story-sprite\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(path);
+    if (storySprite) {
+      let storyId = "", charId = "", stem = "";
+      try {
+        [storyId, charId, stem] = [decodeURIComponent(storySprite[1]), decodeURIComponent(storySprite[2]), decodeURIComponent(storySprite[3])];
+      } catch {}
+      // The resolver checks all three against their patterns, so nothing from the url becomes a path by itself.
+      const resolved = deps.storySprite?.(storyId, charId, stem) ?? null;
       const body = resolved ? await readFile(resolved).catch(() => null) : null;
       if (!resolved || !body) {
         res.writeHead(404).end("Not found");

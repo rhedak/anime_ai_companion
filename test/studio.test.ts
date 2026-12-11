@@ -297,20 +297,25 @@ test("the Gemini backend: the key (GEMINI_API_KEY or GOOGLE_API_KEY), an inline_
     await assert.rejects(makeBackend("gemini", { limitUsd: 1, spentUsd: 0 }).info(), /GEMINI_API_KEY is not set/);
     process.env.GOOGLE_API_KEY = "goog-secret-key-1234567890";
     const spends: number[] = [];
-    const b = makeBackend("gemini", { limitUsd: 0.1, spentUsd: 0, onSpend: (n) => spends.push(n) });
+    const b = makeBackend("gemini", { limitUsd: 0.05, spentUsd: 0, onSpend: (n) => spends.push(n) });
     const info = await b.info();
-    assert.deepEqual([info.paid?.keyName, info.model], ["GEMINI_API_KEY", "gemini-3.1-flash-image"]);
+    assert.deepEqual([info.paid?.keyName, info.model], ["GEMINI_API_KEY", "gemini-nano-banana-3"]);
     assert.ok((await decode(await b.edit(req))).w > 0);
     const sent = fake.requests.at(-1) as any;
-    assert.equal(sent.path, "/models/gemini-3.1-flash-image:generateContent");
+    assert.equal(sent.path, "/models/gemini-nano-banana-3:generateContent");
     assert.equal(sent.googKey, "goog-secret-key-1234567890");
     assert.equal(sent.authorization, undefined);
     assert.deepEqual(Object.keys(sent.body.contents[0].parts[0]), ["inline_data"]);
     assert.equal(sent.body.contents[0].parts[1].text, "a coat");
     assert.deepEqual([sent.body.generationConfig.responseModalities, sent.body.generationConfig.imageConfig.imageSize], [["IMAGE"], "1K"]);
-    // 1300 input tokens at $0.50 and 1120 image tokens at $60 per million: 6.8 cents.
-    assert.ok(Math.abs(spends[0] - 0.06785) < 1e-9, `got ${spends[0]}`);
-    await b.edit(req); // 0.1358 is past 0.10: the next call is refused
+    // 1300 input tokens at $1.50 and 1120 image tokens at $30 per million: 3.555 cents.
+    assert.ok(Math.abs(spends[0] - 0.03555) < 1e-9, `got ${spends[0]}`);
+    // Extra reference pictures are sent as additional inline_data parts before the prompt text.
+    await b.edit({ ...req, references: [req.image] }); // 0.0711 is past 0.05: the next call is refused
+    const sentRef = fake.requests.at(-1) as any;
+    assert.equal(sentRef.body.contents[0].parts.length, 3);
+    assert.deepEqual(Object.keys(sentRef.body.contents[0].parts[1]), ["inline_data"]);
+    assert.equal(sentRef.body.contents[0].parts[2].text, "a coat");
     await assert.rejects(b.edit(req), /spending limit/);
 
     process.env.COMPANION_GEMINI_MODEL = "some-new-model";

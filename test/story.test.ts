@@ -15,11 +15,17 @@ import {
   loadSaveFile,
   loadStory,
   parseStoryOutput,
+  normalizeStory,
   resolveStoryBgPath,
+  resolveStoryScenePath,
+  resolveStorySpritePath,
   writeSaveFile,
+  type StoryManifest,
 } from "../src/story.ts";
 
 import { createStoryService } from "../src/story-service.ts";
+import { storyFileKind } from "../src/story-archive.ts";
+import { beatArt, justArrived, paragraphs, takePictures } from "../public/story-rules.js";
 import type { Provider, ProviderEvent } from "../src/providers/types.ts";
 
 const BUNDLED_STORIES = fileURLToPath(new URL("../stories", import.meta.url));
@@ -62,6 +68,10 @@ describe("story engine", () => {
       // Streaming partial tag is stripped cleanly
       const partial = parseStoryOutput("*Autumn air fills the plaza.*\nRisa smiles.\n[story beat=day1_cam");
       assert.equal(partial.text, "*Autumn air fills the plaza.*\nRisa smiles.");
+      // The tag comes first in a reply, so a stream shows none of it, however little of it has arrived.
+      for (const start of ["[", "[st", "[story", "[story choice=1 bea"]) assert.equal(parseStoryOutput(start).text, "", start);
+      assert.equal(parseStoryOutput("[story choice=1 beat=day1_campus]\n*Leaves drift.*").text, "*Leaves drift.*");
+      assert.match(buildStorySystemPrompt(loaded.manifest, state), /first line of every reply/);
 
       // Full tag advances beat and clamps out-of-range affection
       const parsed = parseStoryOutput(
@@ -184,6 +194,7 @@ describe("story engine", () => {
       assert.equal(st.beatId, "day1_station");
       assert.equal(st.bgUrl, "/story-bg/university-town/station-plaza");
       assert.equal(st.protagonistImageUrl, "/story-protagonist/university-town");
+      assert.match(st.iconImageUrl ?? "", /\/pack-frame\/risa-dress\/neutral\/full$/, "the first character's face for the tab");
       assert.ok(st.cast[0].imageUrl?.includes("/pack-frame/risa-dress/"), "resolves bundled Risa sprite");
       assert.equal(st.turns.length, 1);
 
@@ -247,6 +258,7 @@ describe("story files and brains that misbehave", () => {
       const prompt = buildStorySystemPrompt(manifest, state);
       assert.match(prompt, /speaker=<mio\|narrator>/);
       assert.doesNotMatch(prompt, /risa|franzi|Minazuki|undefined/i);
+      assert.doesNotMatch(prompt, /age 0/, "an age the story does not give is left out");
       assert.doesNotMatch(buildStoryTurnContext(manifest, state, true), /undefined/);
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
@@ -312,5 +324,316 @@ describe("story files and brains that misbehave", () => {
   it("ships with the installer", () => {
     const stage = fs.readFileSync(fileURLToPath(new URL("../app/scripts/stage.mjs", import.meta.url)), "utf8");
     assert.match(stage, /for \(const item of \[[^\]]*"stories"/);
+  });
+});
+
+describe("stories with conditions, anytime endings and their own sprites", () => {
+  /** A small story shaped like the Year One one: a choice that only opens with enough trust, two choices to one beat, a bad end. */
+  const raw = {
+    format: 1,
+    id: "trust",
+    title: "Trust",
+    medium: "interactive fan-fiction visual novel",
+    rules: ["The characters are eleven: friendship and rivalry only."],
+    affectionLabel: "Trust",
+    workModeHandoff: false,
+    protagonist: { defaultName: "Harry", fixedName: true },
+    characters: [{ id: "dra", name: "Dra" }, { id: "her", name: "Her" }],
+    flags: ["noted_free"],
+    locations: { hall: { name: "Hall" } },
+    anytimeEndings: [
+      { beat: "bad_end", when: "the player runs off alone into danger" },
+      { beat: "lesson", when: "this is not an ending beat, so it is dropped" },
+    ],
+    beats: [
+      {
+        id: "meet",
+        when: "31 July 1991",
+        locationId: "hall",
+        branches: [
+          { intent: "kind", nextBeat: "lesson", affection: { dra: 2 }, setFlags: ["was_kind"] },
+          { intent: "cold", nextBeat: "lesson", affection: { her: 1 } },
+        ],
+      },
+      {
+        id: "lesson",
+        when: "September 1991",
+        locationId: "hall",
+        branches: [
+          { intent: "race her", nextBeat: "race", requires: { flags: ["was_kind"], minAffection: { dra: 2 } }, setFlags: ["raced"] },
+          { intent: "chase her", nextBeat: "chase" },
+        ],
+      },
+      { id: "race", locationId: "hall", branches: [] },
+      { id: "chase", locationId: "hall", branches: [] },
+      { id: "bad_end", locationId: "hall", ending: { id: "expelled", title: "Expelled" }, branches: [] },
+    ],
+  };
+  const manifest = (): StoryManifest => normalizeStory(structuredClone(raw), "trust")!;
+  const tag = (body: string) => parseStoryOutput(`Text.\n[story ${body}]`).update;
+
+  it("reads the new fields and keeps an anytime ending only when it points at an ending beat", () => {
+    const m = manifest();
+    assert.equal(m.protagonist.fixedName, true);
+    assert.equal(m.affectionLabel, "Trust");
+    assert.equal(m.workModeHandoff, false);
+    assert.deepEqual(m.anytimeEndings.map((e) => e.beat), ["bad_end"]);
+    assert.deepEqual(m.beats[1].branches[0].requires, { flags: ["was_kind"], minAffection: { dra: 2 } });
+    const state = createInitialStoryState(m, "Draco");
+    assert.equal(state.protagonistName, "Harry", "a fixed name is not the player's to change");
+    assert.equal(state.when, "31 July 1991");
+    const old = normalizeStory({ format: 1, id: "old", title: "Old", beats: [{ id: "a" }] }, "old")!;
+    assert.equal(old.medium, "interactive Japanese visual novel");
+    assert.equal(old.workModeHandoff, true);
+    assert.equal(createInitialStoryState(old).when, "Day 1");
+  });
+
+  it("applies the choice's own effects, and opens a conditional choice only when it holds", () => {
+    const m = manifest();
+    let state = createInitialStoryState(m);
+    // Two choices lead to "lesson": without a number neither one's effects are assumed, only the brain's own (clamped) judgement.
+    const ambiguous = applyStoryUpdate(m, state, tag("beat=lesson dra=+1"));
+    assert.equal(ambiguous.beatId, "lesson");
+    assert.deepEqual(ambiguous.affection, { dra: 1, her: 0 });
+    assert.deepEqual(ambiguous.flags, []);
+
+    // choice=1 applies the story's numbers, which win over the brain's for that character.
+    state = applyStoryUpdate(m, state, tag("choice=1 beat=lesson dra=-2 her=+1"));
+    assert.equal(state.beatId, "lesson");
+    assert.equal(state.when, "September 1991");
+    assert.deepEqual(state.affection, { dra: 2, her: 1 });
+    assert.deepEqual(state.flags, ["was_kind"]);
+
+    const ctx = buildStoryTurnContext(m, state, false);
+    assert.match(ctx, /choice=1: .*"race her" -> beat=race/);
+    assert.match(ctx, /choice=2: .*"chase her" -> beat=chase/);
+    assert.match(ctx, /Trust: dra:2, her:1/);
+    assert.match(ctx, /the player runs off alone into danger -> beat=bad_end/);
+    assert.doesNotMatch(ctx, /Divergence/);
+    const raced = applyStoryUpdate(m, state, tag("choice=1 beat=race"));
+    assert.equal(raced.beatId, "race");
+    assert.ok(raced.flags.includes("raced"));
+
+    // Without the trust, the race is closed: its beat is not reached, and choice=1 is now the chase.
+    const cold = applyStoryUpdate(m, createInitialStoryState(m), tag("choice=2 beat=lesson"));
+    assert.equal(applyStoryUpdate(m, cold, tag("beat=race")).beatId, "lesson");
+    assert.doesNotMatch(buildStoryTurnContext(m, cold, false), /race her/);
+    assert.equal(applyStoryUpdate(m, cold, tag("choice=1")).beatId, "chase");
+    // A choice number that does not match the beat named with it is not a move.
+    assert.equal(applyStoryUpdate(m, cold, tag("choice=1 beat=race")).beatId, "lesson");
+  });
+
+  it("gives the brain the direction of every scene the next reply may open", () => {
+    const m = manifest();
+    for (const b of m.beats) b.direction = `Direction of ${b.id}.`;
+    const state = createInitialStoryState(m);
+    // The opening writes only its own scene.
+    const opening = buildStoryTurnContext(m, state, true);
+    assert.match(opening, /Direction of meet\./);
+    assert.match(opening, /Begin your reply with the \[story \.\.\.\] tag[^\n]*$/);
+    assert.doesNotMatch(opening, /Direction of lesson\./);
+
+    // After that, the reply that moves on is the one that writes the new scene, so its direction has to be there already.
+    const ctx = buildStoryTurnContext(m, state, false);
+    assert.match(ctx, /already on screen.*Direction of meet\./);
+    assert.match(ctx, /beat=lesson \(.*\): Direction of lesson\./);
+    assert.match(ctx, /beat=bad_end \(.*\): Direction of bad_end\./);
+    assert.doesNotMatch(ctx, /Direction of race\./, "not reachable from here");
+    assert.equal(ctx.match(/Direction of lesson\./g)?.length, 1, "two choices lead there; it is given once");
+
+    // A closed choice does not give its scene away.
+    const cold = applyStoryUpdate(m, state, tag("choice=2 beat=lesson"));
+    assert.doesNotMatch(buildStoryTurnContext(m, cold, false), /Direction of race\./);
+  });
+
+  it("refuses jumps and flags that would open a condition, and ends only through an ending beat", () => {
+    const m = manifest();
+    const state = createInitialStoryState(m);
+    assert.equal(applyStoryUpdate(m, state, tag("beat=chase")).beatId, "meet", "not a choice of this beat");
+    const named = applyStoryUpdate(m, state, tag("flag=was_kind,noted_free,met_owl"));
+    assert.deepEqual(named.flags, ["noted_free", "met_owl"], "was_kind is tested by a condition, so only a choice sets it");
+    const quiet = applyStoryUpdate(m, state, tag("ending=nope"));
+    assert.equal(quiet.ending, null);
+
+    const bad = applyStoryUpdate(m, state, tag("ending=expelled"));
+    assert.equal(bad.beatId, "bad_end");
+    assert.deepEqual(bad.ending, { id: "expelled", title: "Expelled" });
+    assert.equal(applyStoryUpdate(m, state, tag("beat=bad_end")).ending?.id, "expelled");
+    assert.equal(applyStoryUpdate(m, bad, tag("beat=meet")).beatId, "bad_end", "an ending is not left by a tag");
+
+    for (let i = 0; i < 5; i++) assert.equal(applyStoryUpdate(m, state, tag("improv=true diverge=true")).suggestWorkMode, false);
+  });
+
+  it("puts the story's medium and rules in the prompt, without the Work mode handoff when the story turns it off", () => {
+    const m = manifest();
+    const prompt = buildStorySystemPrompt(m, createInitialStoryState(m));
+    assert.match(prompt, /for an interactive fan-fiction visual novel titled "Trust"/);
+    assert.match(prompt, /## Rules of this story\n- The characters are eleven/);
+    assert.match(prompt, /31 July 1991/);
+    assert.match(prompt, /choice=<n>/);
+    assert.doesNotMatch(prompt, /Work mode|diverge=|Japanese/);
+  });
+
+  it("draws a character from the story's own sprites before any picture pack, and refuses names that are not sprite names", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "anaico-story-sprites-"));
+    try {
+      const user = path.join(tmp, "stories");
+      fs.mkdirSync(path.join(user, "trust", "sprites", "dra"), { recursive: true });
+      const beats = raw.beats.map((b, i) => (i === 0 ? { ...b, cast: [{ id: "her", slot: "left", look: "her-robes" }] } : b));
+      fs.writeFileSync(path.join(user, "trust", "story.json"), JSON.stringify({ ...raw, beats, characters: [{ id: "dra", name: "Dra", pack: "risa-dress" }, { id: "her", name: "Her", pack: "risa-dress" }] }));
+      fs.mkdirSync(path.join(user, "trust", "sprites", "her-robes"), { recursive: true });
+      fs.writeFileSync(path.join(user, "trust", "sprites", "her-robes", "neutral.webp"), "x");
+      for (const stem of ["neutral", "neutral-blink", "neutral-talk1", "thinking"]) fs.writeFileSync(path.join(user, "trust", "sprites", "dra", `${stem}.webp`), "x");
+      fs.writeFileSync(path.join(user, "trust", "secret.webp"), "x");
+
+      assert.ok(resolveStorySpritePath("trust", "dra", "neutral", BUNDLED_STORIES, user));
+      for (const [c, stem] of [["dra", "../../secret"], ["..", "neutral"], ["dra", "secret"], ["dra", "neutral.webp"], ["dra", "happy-talk9"]]) {
+        assert.equal(resolveStorySpritePath("trust", c, stem, BUNDLED_STORIES, user), null, `${c}/${stem}`);
+      }
+
+      const svc = createStoryService({
+        bundledStoriesDir: BUNDLED_STORIES,
+        userStoriesDir: user,
+        savesDir: path.join(tmp, "saves"),
+        bundledPacksDir: BUNDLED_PACKS,
+        userPacksDir: path.join(tmp, "frames"),
+        isBasicMode: () => false,
+        broadcast: () => {},
+        createProvider: (): Provider => ({
+          name: "fake",
+          canUseTools: false,
+          busy: false,
+          sessionId: null,
+          configure() {},
+          send(_t, on) {
+            on({ type: "delta", text: "*A hall.*\n[story speaker=dra emotion=happy]" });
+            on({ type: "done" });
+          },
+          interrupt: () => false,
+          respondPermission() {},
+          reset() {},
+          close() {},
+        }),
+      });
+      try {
+        assert.equal(svc.startNew("trust", "Someone else").ok, true);
+        const st = svc.getClientState()!;
+        assert.equal(st.protagonistName, "Harry");
+        assert.equal(st.when, "31 July 1991");
+        assert.equal(st.affectionLabel, "Trust");
+        assert.equal(st.turns[0].when, "31 July 1991");
+        const dra = st.cast.find((c) => c.id === "dra")!;
+        assert.equal(dra.imageUrl, "/story-sprite/trust/dra/neutral", "happy is missing, so neutral; and the story's own, not the pack");
+        assert.equal(dra.blinkUrl, "/story-sprite/trust/dra/neutral-blink");
+        assert.deepEqual(dra.talkUrls, ["/story-sprite/trust/dra/neutral-talk1"]);
+        assert.equal(dra.altUrl, "/story-sprite/trust/dra/thinking");
+        assert.equal(st.cast.find((c) => c.id === "her")!.imageUrl, "/story-sprite/trust/her-robes/neutral", "the scene's look of a character");
+        assert.equal(svc.resolveSprite("trust", "dra", "neutral-blink"), path.join(user, "trust", "sprites", "dra", "neutral-blink.webp"));
+        const item = svc.getCatalog().find((i) => i.id === "trust")!;
+        assert.equal(item.fixedProtagonistName, true);
+        assert.equal(item.autoSaveSummary?.when, "31 July 1991");
+        assert.match(svc.statusSummary(), /31 July 1991 .* Trust: dra: 0/);
+        assert.doesNotMatch(svc.statusSummary(), /Divergence/);
+        assert.equal(st.workModeHandoff, false);
+      } finally {
+        svc.close();
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("a scene's own picture", () => {
+  const story = (art: unknown) =>
+    normalizeStory({ format: 1, id: "art", title: "Art", beats: [{ id: "door", locationId: "hall", direction: "A door.", art }] }, "art")!.beats[0];
+  const state = (...flags: string[]) => ({ flags, affection: {} });
+
+  it("is a name, or a name with others for the routes where it would be wrong", () => {
+    assert.deepEqual(story("door").art, { id: "door" });
+    const beat = story({ id: "door", variants: [{ requires: { flags: ["alone"] }, id: "door-alone" }, { requires: { flags: ["dark"] }, id: "" }] });
+    assert.equal(beatArt(beat, state()), "door");
+    assert.equal(beatArt(beat, state("alone")), "door-alone");
+    assert.equal(beatArt(beat, state("dark")), null);
+  });
+
+  it("drops names that are not file names, and variants that would always win or hide the picture by mistake", () => {
+    assert.equal(story("../door").art, undefined);
+    assert.equal(story({ id: "../door" }).art, undefined);
+    const beat = story({ id: "door", variants: [{ id: "other" }, { requires: { flags: ["alone"] }, id: "../x" }] });
+    assert.deepEqual(beat.art, { id: "door", variants: undefined });
+    assert.equal(beatArt(story(undefined), state()), null);
+  });
+
+  it("comes up first until the player has answered in the scene", () => {
+    const turns = [
+      { role: "player", beatId: "yard" },
+      { role: "story", beatId: "door" },
+    ];
+    assert.equal(justArrived(turns, "door"), true);
+    assert.equal(justArrived([...turns, { role: "player", beatId: "door" }, { role: "story", beatId: "door" }], "door"), false);
+    assert.equal(justArrived([], "door"), true);
+  });
+
+  it("goes with the paragraph that is marked with it, and the marks are not part of the text", () => {
+    const { text, marks } = takePictures("*A hall.*\n\n[picture door] *The door.*\n\nShe waits.\n\n[picture Dog] **Ron:** \"Look!\"\n\n[picture gone]   ");
+    assert.equal(text, "*A hall.*\n\n*The door.*\n\nShe waits.\n\n**Ron:** \"Look!\"");
+    assert.deepEqual(marks, [{ at: 1, id: "door" }, { at: 3, id: "dog" }]);
+    assert.equal(paragraphs(text).length, 4);
+    assert.deepEqual(takePictures("A [picture door] inside a line.\n[picture ../x] No.").marks, []);
+  });
+
+  it("goes with the last paragraph of a scene's opening, and not with a reply to the player", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "story-shots-"));
+    const user = path.join(tmp, "stories");
+    fs.mkdirSync(path.join(user, "art", "scenes"), { recursive: true });
+    fs.writeFileSync(path.join(user, "art", "scenes", "door.webp"), "x");
+    fs.writeFileSync(path.join(user, "art", "story.json"), JSON.stringify({ format: 1, id: "art", title: "Art", beats: [{ id: "a", locationId: "hall", direction: "A door.", art: "door" }] }));
+    const provider = {
+      name: "fake",
+      canUseTools: false,
+      busy: false,
+      sessionId: null,
+      configure() {},
+      send(_text: string, onEvent: (ev: ProviderEvent) => void) {
+        onEvent({ type: "delta", text: "A door.\n\nIt waits.\n[story speaker=narrator]" });
+        onEvent({ type: "done" });
+      },
+      interrupt: () => false,
+      respondPermission() {},
+      reset() {},
+      close() {},
+    } as Provider;
+    const svc = createStoryService({
+      bundledStoriesDir: BUNDLED_STORIES,
+      userStoriesDir: user,
+      savesDir: path.join(tmp, "saves"),
+      bundledPacksDir: BUNDLED_PACKS,
+      userPacksDir: path.join(tmp, "frames"),
+      isBasicMode: () => false,
+      broadcast: () => {},
+      createProvider: () => provider,
+    });
+    try {
+      assert.equal(svc.startNew("art", "Kai").ok, true);
+      assert.deepEqual(svc.getClientState()!.sceneShots, [{ at: -1, url: "/story-scene/art/door" }]);
+      assert.equal(svc.send("I knock.").ok, true);
+      assert.deepEqual(svc.getClientState()!.sceneShots, []);
+      assert.equal(svc.getClientState()!.sceneImageUrl, "/story-scene/art/door");
+    } finally {
+      svc.close();
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it("is found in the story's scenes folder, and may be in a downloaded story", () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "story-art-"));
+    fs.mkdirSync(path.join(dir, "art", "scenes"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "art", "scenes", "door.webp"), "x");
+    assert.equal(resolveStoryScenePath("art", "door", dir, dir), path.join(dir, "art", "scenes", "door.webp"));
+    assert.equal(resolveStoryScenePath("art", "window", dir, dir), null);
+    assert.equal(resolveStoryScenePath("art", "../door", dir, dir), null);
+    assert.equal(storyFileKind("scenes/door.webp"), "image");
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 });

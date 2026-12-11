@@ -14,9 +14,11 @@ body.resizing { cursor: col-resize; user-select: none; }
 /* ---- companion side ---- */
 .stage { position: relative; display: flex; align-items: flex-end; justify-content: center; overflow: hidden; min-height: 0; }
 .avatar { position: relative; width: 100%; height: min(96%, 840px); animation: bob 5s ease-in-out infinite; filter: drop-shadow(0 18px 36px rgba(0,0,0,.45)); }
+.avatar.rig-active { animation: none; }
 .avatar.talking { animation-duration: 1.6s; }
 .avatar svg { width: 100%; height: 100%; display: block; }
 .avatar img.frame { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; user-select: none; }
+.avatar canvas.rig-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; user-select: none; }
 @keyframes bob { 0%, 100% { transform: translateY(0) rotate(0); } 50% { transform: translateY(-5px) rotate(.4deg); } }
 .tools { position: absolute; top: 12px; right: 14px; left: 150px; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; z-index: 2; }
 .status { position: absolute; top: 14px; left: 16px; display: flex; gap: 8px; align-items: center; color: var(--muted); font-size: var(--font-size-small); }
@@ -89,6 +91,15 @@ button.name-reset { width: 28px; height: 28px; flex: none; }
 .panel h1.name:hover, .panel h1.name:focus-visible { background: var(--hover); outline: none; }
 input.name-edit { font: 500 22px/1 var(--font-heading); color: var(--text); background: var(--fill-1); border: 1px solid var(--focus); border-radius: var(--radius-sm); padding: 2px 6px; margin-left: -6px; outline: none; max-width: 14em; }
 .panel h1 { margin: 0; font: 500 22px/1 var(--font-heading); color: var(--text); }
+/* The mode tabs and buttons are the header's own items, so they spread out as before. On a narrow phone they are one
+   group that moves below a name too long to share the line with it, instead of running into it. */
+.header-actions { display: contents; }
+@media (max-width: 420px) {
+  .panel header { flex-wrap: wrap; gap: 8px; }
+  /* basis min-content: it only moves down when it cannot fit even with "New chat" on two lines */
+  .header-actions { display: flex; flex: 1 1 min-content; justify-content: space-between; align-items: center; gap: 8px; }
+  .header-actions button.seg { padding: 5px 9px; }
+}
 .workbar { padding: 10px 14px; border-bottom: 1px solid var(--line); background: var(--fill-1); }
 .workrow { display: flex; gap: 8px; align-items: center; }
 button.icon.small { width: 26px; height: 26px; flex: none; font-size: 16px; line-height: 1; border: 1px solid var(--line); }
@@ -501,6 +512,7 @@ body.in-story main > .panel { display: none; }
 .story-bar .seg.on { background: rgba(232, 176, 92, 0.2); border-color: var(--story-accent); color: #ffe6bd; }
 .story-hud { font-size: 13px; color: #e9d2ad; font-weight: 500; letter-spacing: 0.01em; }
 .story-bar-actions { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.story-menu-btn { display: none; flex: none; padding: 4px 11px; font: inherit; font-size: 17px; line-height: 1.3; color: #f2e6d0; background: rgba(255, 255, 255, 0.07); border: 1px solid var(--story-line); border-radius: var(--radius-md); cursor: pointer; }
 .story-error { padding: 8px 16px; background: var(--error-bg, #3a1a1f); color: var(--error-text, #ff9da7); font-size: 13px; border-bottom: 1px solid var(--story-line); }
 
 .story-picker { flex: 1; overflow-y: auto; padding: 28px 20px; display: flex; justify-content: center; }
@@ -517,6 +529,12 @@ body.in-story main > .panel { display: none; }
 .story-name-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .story-name-row input { width: 180px; padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--story-line); background: var(--fill-1); color: var(--text); }
 .story-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.story-remote { margin-top: 28px; display: flex; flex-direction: column; gap: 12px; }
+.story-remote > button { align-self: flex-start; }
+.story-remote > h3 { margin: 0; font-size: 1rem; color: var(--muted); font-weight: 600; }
+.story-remote-note { margin: 0; color: var(--muted); font-size: 0.85rem; }
+.story-remote-status { color: var(--muted); font-size: 0.85rem; align-self: center; }
+.story-remote-ask { margin: 0; font-size: 0.9rem; }
 
 .story-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
 .story-bg { position: absolute; inset: 0; background-size: cover; background-position: center; transition: opacity 0.45s ease; opacity: 0; pointer-events: none; }
@@ -526,16 +544,24 @@ body.in-story main > .panel { display: none; }
   0%, 100% { transform: translateY(0); }
   50% { transform: translateY(-5px); }
 }
-.story-cg { position: relative; flex: 1 1 58%; min-height: 200px; z-index: 1; display: flex; align-items: center; justify-content: center; padding: 16px; overflow: hidden; }
-.story-cg[hidden] { display: none; }
+/* The characters and a picture share one place, and one fades into the other. */
+.story-art { position: relative; flex: 1 1 58%; min-width: 0; min-height: 200px; z-index: 1; overflow: clip; }
+.story-cg, .story-sprites { position: absolute; inset: 0; transition: opacity 0.4s ease, visibility 0.4s; }
+.story-cg { overflow: hidden; }
+.story-cg.off, .story-sprites.off { opacity: 0; visibility: hidden; }
 /* The whole picture, never cropped: the frame takes the picture's own shape inside the stage. */
-.story-cg img { position: absolute; inset: 0; margin: auto; max-width: calc(100% - 32px); max-height: calc(100% - 32px); border-radius: var(--radius-lg); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55); animation: story-cg-in 0.7s ease both; }
+.story-cg img { position: absolute; inset: 0; margin: auto; max-width: calc(100% - 32px); max-height: calc(100% - 32px); border-radius: var(--radius-lg); box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55); animation: story-cg-in 0.5s ease both; }
+.story-cg img.leaving { animation: story-cg-out 0.4s ease both; }
+@keyframes story-cg-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .story-cg, .story-sprites { transition: none; } .story-cg img, .story-cg img.leaving { animation-duration: 1ms; } }
 @keyframes story-cg-in {
   from { opacity: 0; transform: scale(1.03); }
   to { opacity: 1; transform: scale(1); }
 }
-.story-sprites { position: relative; flex: 0 1 42%; min-height: 160px; padding: 12px 4% 0; display: flex; align-items: flex-end; justify-content: center; gap: 6%; pointer-events: none; z-index: 1; }
-.story-sprites[hidden] { display: none; }
+.story-sprites { padding: 12px 4% 0; display: flex; align-items: flex-end; justify-content: center; gap: 6%; pointer-events: none; }
 .story-sprite { height: 100%; display: flex; align-items: flex-end; justify-content: center; transform-origin: bottom center; transition: opacity 0.25s ease, transform 0.25s ease, filter 0.25s ease; }
 .story-sprite img { max-height: 100%; max-width: 44vw; width: auto; height: auto; object-fit: contain; object-position: bottom center; display: block; filter: drop-shadow(0 12px 24px rgba(0, 0, 0, 0.45)); animation: story-bob 4.2s ease-in-out infinite; }
 .story-sprite:nth-child(2) img { animation-delay: -1.9s; animation-duration: 4.7s; }
@@ -561,6 +587,17 @@ body.in-story main > .panel { display: none; }
 .story-protagonist-placeholder { width: 40px; height: 40px; border-radius: var(--radius-md); background: linear-gradient(155deg, rgba(232, 176, 92, 0.25), rgba(44, 36, 62, 0.78)); display: flex; align-items: center; justify-content: center; color: #e9d2ad; flex: none; }
 .story-protagonist-placeholder[hidden], .story-protagonist img[hidden] { display: none; }
 .story-protagonist-name { font-size: 13px; color: #e9d2ad; font-weight: 500; }
+.story-protagonist-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.story-footer-btn { flex: none; align-self: flex-start; padding: 0 9px; font: inherit; line-height: 1.5; color: var(--muted); background: transparent; border: 1px solid var(--story-line); border-radius: 999px; cursor: pointer; }
+/* Folded: only the button that brings it back. */
+.story-protagonist.folded { justify-content: flex-end; padding-top: 3px; padding-bottom: 3px; }
+.story-protagonist.folded img, .story-protagonist.folded .story-protagonist-placeholder, .story-protagonist.folded .story-protagonist-text { display: none; }
+.story-view-btns { position: absolute; top: 8px; left: 8px; z-index: 5; display: flex; gap: 6px; }
+.story-view-btn[hidden] { display: none; }
+.story-view-btn[aria-pressed="true"]#story-toggle-voice { background: var(--story-accent); border-color: var(--story-accent); color: #1f1a2d; font-weight: 600; }
+.story-view-btn { padding: 4px 12px; font: inherit; font-size: 12px; color: #f2e6d0; background: rgba(18, 15, 27, 0.7); border: 1px solid var(--story-line); border-radius: 999px; cursor: pointer; }
+.story-stage.text-hidden .story-side { display: none; }
+.story-stage.text-hidden { cursor: pointer; }
 
 .story-dialogue { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .story-feed { flex: 1; min-height: 0; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -582,15 +619,88 @@ body.in-story main > .panel { display: none; }
 .story-choices[hidden] { display: none; }
 .story-choice-btn { text-align: left; padding: 9px 13px; border-radius: var(--radius-md); border: 1px solid var(--story-line); background: rgba(232, 176, 92, 0.08); color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.4; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; }
 .story-choice-btn:hover, .story-choice-btn:focus-visible { background: rgba(232, 176, 92, 0.18); border-color: var(--story-accent); outline: none; }
+.story-pager { display: flex; gap: 7px; }
+.story-pager:has(.story-next[hidden]) { display: none; }
+.story-auto { flex: none; padding: 10px 14px; border-radius: var(--radius-md); border: 1px solid var(--story-line); background: rgba(232, 176, 92, 0.08); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.story-auto[aria-pressed="true"] { background: var(--story-accent); border-color: var(--story-accent); color: #1f1a2d; font-weight: 600; }
+.story-next { flex: 1; padding: 10px 13px; border-radius: var(--radius-md); border: 1px solid var(--story-accent); background: rgba(232, 176, 92, 0.16); color: #ffe6bd; font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.story-next[hidden] { display: none; }
+.story-composer.reading .story-choices { display: none; }
+.story-option { font-size: 14px; }
+.story-voice-options { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.story-voice-options[hidden] { display: none; }
+.story-voice-options select { padding: 7px 9px; font: inherit; font-size: 14px; color: var(--text); background: var(--fill-1); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.story-option-hint { margin: 0; font-size: 12px; color: var(--muted); }
 .story-demo-note { font-size: 12px; color: var(--muted); line-height: 1.45; }
 .story-demo-note a { color: var(--story-accent); }
+.story-notice { margin: 0 0 10px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+
+/* Phones and narrow windows: the picture fills the screen and the writing lies over it, outlined so it reads on any part of her. */
+@media (max-width: 899px) {
+  .story-art { position: absolute; inset: 0; min-height: 0; }
+  .story-sprites { padding: 8px 0 0; gap: 0; }
+  .story-sprite { flex: 1 1 0; min-width: 0; }
+  .story-sprite img { flex: none; height: 96%; max-height: none; max-width: 78vw; }
+  .story-sprite:only-child img { max-width: 100vw; }
+  .story-side { position: absolute; inset: 0; width: auto; background: transparent; border-top: none; backdrop-filter: none; }
+  .story-side > .story-banner { margin-top: 44px; }
+  /* The top of the picture stays clear of text, so a face shows above it. */
+  .story-feed { margin-top: 26dvh; padding-top: 36px; mask-image: linear-gradient(to bottom, transparent 0, #000 36px); -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 36px); }
+  .story-feed .story-entry-body, .story-feed .story-entry-speaker, .story-feed .story-notice {
+    text-shadow: -1px -1px 1px #000, 1px -1px 1px #000, -1px 1px 1px #000, 1px 1px 1px #000, 0 0 4px #000, 0 0 10px rgba(0, 0, 0, 0.8);
+  }
+  .story-entry-body em, .story-notice { color: #e4dff0; }
+  .story-entry.player, .story-scene-divider { background: rgba(25, 22, 36, 0.8); }
+  .story-composer { background: transparent; border-top: none; }
+  .story-choice-btn, .story-form input, .story-next, .story-auto { background: rgba(22, 19, 33, 0.82); }
+  .story-auto[aria-pressed="true"] { background: var(--story-accent); }
+  .story-protagonist { background: rgba(18, 15, 27, 0.82); }
+}
+/* A phone held upright: one slim row on top (the buttons in a menu), and the characters framed closer, from the head down.
+   "Hide text" still shows them whole. */
+@media (max-width: 639px) {
+  .story-bar { position: relative; z-index: 6; flex-wrap: nowrap; gap: 8px; padding: 5px 8px; }
+  .story-bar .seg { padding: 5px 8px; }
+  .story-hud { flex: 1; min-width: 0; font-size: 10.5px; line-height: 1.25; text-align: center; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .story-menu-btn { display: block; }
+  .story-bar-actions { display: none; position: absolute; top: 100%; right: 6px; flex-direction: column; align-items: stretch; padding: 8px; background: var(--story-bar); border: 1px solid var(--story-line); border-radius: var(--radius-md); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.5); }
+  .story-bar.menu-open .story-bar-actions { display: flex; }
+}
+@media (max-width: 899px) and (orientation: portrait) {
+  .story-sprites { --zoom: 1.55; }
+  .story-sprites[data-count="2"] { --zoom: 1.3; }
+  .story-sprites:not([data-count="1"], [data-count="2"]) { --zoom: 1.1; }
+  .story-stage:not(.text-hidden) .story-sprite { align-items: flex-start; }
+  .story-stage:not(.text-hidden) .story-sprite img { position: relative; height: calc(var(--zoom) * 100%); max-width: none; top: calc(3% - var(--figure-top, 0) * var(--zoom) * 100%); }
+  /* A scene's picture is wide, so on a tall screen it sits under the buttons, above where the writing starts. */
+  .story-stage:not(.text-hidden) .story-cg.scene img { bottom: auto; margin-top: 44px; }
+}
+
+/* A phone on its side has no height to spare: she moves to the left, and the writing gets the full height beside her. */
+@media (max-width: 899px) and (orientation: landscape) and (max-height: 520px) {
+  .story-stage:not(.text-hidden) .story-art { right: 66%; }
+  .story-side { left: 34%; }
+  .story-feed { margin-top: 0; padding-top: 8px; gap: 8px; mask-image: none; -webkit-mask-image: none; }
+  .story-composer { padding: 6px 10px; gap: 5px; }
+  .story-choices { gap: 5px; }
+  .story-choice-btn { padding: 6px 11px; }
+  .story-protagonist img, .story-protagonist-placeholder { display: none; }
+  .story-protagonist { padding-top: 4px; padding-bottom: 4px; }
+}
 
 /* Widescreen desktop: matches Chat mode's split (left full-height character stage, right scrollable story panel). */
 @media (min-width: 900px) {
   .story-stage { flex-direction: row; align-items: stretch; }
-  .story-sprites { flex: 1 1 58%; height: 100%; max-height: none; padding: 12px 2% 0; gap: 2%; }
-  .story-sprite img { max-width: 28vw; max-height: 96%; height: auto; }
+  /* min-width: 0 lets the stage give way: without it, three figures pushed the writing off screen. */
+  .story-art { height: 100%; }
+  .story-sprites { padding: 12px 2% 0; gap: 2%; }
+  .story-sprite { min-width: 0; }
+  .story-sprite img { min-width: 0; max-width: 28vw; max-height: 96%; height: auto; }
   .story-sprite:only-child img { max-width: 52vw; max-height: 98%; height: auto; }
+  /* Three or more keep their height: each gets an equal share, and only the empty margins of their pictures overlap. */
+  .story-sprites:not([data-count="1"], [data-count="2"]) { gap: 0; }
+  .story-sprites:not([data-count="1"], [data-count="2"]) .story-sprite { flex: 1 1 0; }
+  .story-sprites:not([data-count="1"], [data-count="2"]) img { flex: none; height: 96%; max-width: 40vw; }
   .story-side { width: clamp(380px, 40vw, 540px); flex: none; height: 100%; border-top: none; border-left: 1px solid var(--story-line); }
 }
 

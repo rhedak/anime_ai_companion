@@ -29,6 +29,8 @@ const studio = createStudio({
 });
 const storyUI = createStoryUI({
   send: (msg) => ws?.send(JSON.stringify(msg)),
+  voice: () => voice, // made further down; asked for only when the story is read aloud
+  page: (title) => attention.setPage(title),
   onExit: (target) => {
     document.body.classList.remove("in-story");
     storyUI.exit();
@@ -1479,6 +1481,13 @@ function handle(msg) {
     case "story-state":
     case "story-delta":
     case "story-error":
+    case "story-remote":
+    case "story-install-progress":
+      // `open` comes only from the demo's story link: go to Story mode, as the button would.
+      if (msg.type === "story-state" && msg.open) {
+        document.body.classList.add("in-story");
+        storyUI.enter();
+      }
       storyUI.handleMessage(msg);
       break;
     case "looks":

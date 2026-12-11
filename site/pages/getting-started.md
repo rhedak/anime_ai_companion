@@ -72,6 +72,7 @@ Everything has a default. Set these as environment variables when you start the 
 | `COMPANION_NO_SHELL` | unset | set to `1` to turn off the `!command` box ([safety](safety.html)) |
 | `COMPANION_NO_NUDGE` | unset | set to `1` to silence the friendly reminder below |
 | `COMPANION_PACK_INDEX` | the packs repository's list on GitHub Pages | https address of `packs/index.json` for packs that can be downloaded; `off` skips it. See [picture packs](picture-packs.html) |
+| `COMPANION_STORY_INDEX` | the packs repository's story list on GitHub Pages | https address of the `stories.json` of stories that can be downloaded; `off` turns it off. See [Story mode](story-mode.html) |
 
 Your own data lives in `data/` (settings, chat log, current look, saved looks, `custom.css`) and `workspace/`.
 Both are git-ignored and belong to you.

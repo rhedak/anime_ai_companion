@@ -126,6 +126,7 @@ body.demo #file { display: none !important; }
   background: radial-gradient(1200px 700px at 30% 20%, var(--stage-1, #2a2140), var(--stage-2, #120e1c)); /* the page's own backdrop */
   transition: opacity 0.3s ease;
 }
+.demo-link-loading.whole-page { position: fixed; z-index: 100; }
 .demo-link-loading.gone { opacity: 0; pointer-events: none; }
 .demo-link-loading p { margin: 0; }
 .demo-link-loading .demo-link-title { font-size: 18px; font-weight: 600; color: var(--text, #eee); }

@@ -37,6 +37,8 @@ export function createLocalSocket({
   fetchJson = (/** @type {string} */ url) => fetch(url, { signal: AbortSignal.timeout(15000) }).then((res) => (res.ok ? res.json() : Promise.reject(new Error(`the server answered ${res.status}`)))),
   preload = (/** @type {string} */ _url) => Promise.resolve(),
   want = "",
+  wantStory = "",
+  onLinkStory = (/** @type {{ phase: "download" | "done" | "error", name?: string, host?: string }} */ _state) => {},
   onPack = (/** @type {string | null} */ _name) => {},
   onLinkPack = (/** @type {{ phase: "download" | "done" | "error", id: string, name: string, host?: string, received?: number, total?: number, message?: string }} */ _state) => {},
   model = null,
@@ -62,6 +64,7 @@ export function createLocalSocket({
     storiesPromise: Promise.resolve(stories),
     packsPromise: Promise.resolve(packs),
     storyAssetsPromise: Promise.resolve(storyAssets),
+    fetchJson,
     out: (msg) => out(msg),
   });
   /** The visitor chose "Allow for this session" on the pretend Edit card: it is not asked again until a new conversation. */
@@ -175,6 +178,19 @@ export function createLocalSocket({
     if (msg.type === "done" || msg.type === "reset") echoOpen = false; // the page's turn is over
     setTimeout(() => socket.onmessage?.({ data: JSON.stringify(msg) }), 0);
   };
+
+  // A link that names a story (?story=…) opens it at once, whatever the drawing code is still doing: Story mode needs none of it.
+  if (wantStory) {
+    void demoStory
+      .openFromLink(wantStory, onLinkStory)
+      .catch((err) => `The story in the link could not be opened: ${err?.message ?? err}`)
+      .then(async (problem) => {
+        onLinkStory({ phase: problem ? "error" : "done" });
+        if (!problem) return;
+        await ready.catch(() => {}); // said once the page's log is set up, which `history` starts over
+        out({ type: "notice", text: problem });
+      });
+  }
 
   /**
    * The page takes any `user` message as the start of a turn and waits for `done` (until then it is busy and refuses the showcase). An idea

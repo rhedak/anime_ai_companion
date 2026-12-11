@@ -87,6 +87,17 @@ test("skills on: the user's settings source loads, with hooks switched off, and 
   assert.ok(args.includes("--strict-mcp-config"));
 });
 
+test("Ask is said out loud, so a defaultMode in loaded settings cannot loosen it", () => {
+  const mode = (config: Partial<SessionConfig>) => {
+    const args = argvOf(config);
+    return args.includes("--permission-mode") ? args[args.indexOf("--permission-mode") + 1] : undefined;
+  };
+  assert.equal(mode({ claudeSkills: true }), "default");
+  assert.equal(mode({ claudeSetup: true }), "default");
+  assert.equal(mode({}), "default");
+  assert.equal(mode({ permissionMode: "plan", claudeSkills: true }), "plan");
+});
+
 test("chrome on passes --chrome and still keeps other MCP servers out", () => {
   const args = argvOf({ claudeChrome: true });
   assert.ok(args.includes("--chrome"));

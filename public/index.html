@@ -48,16 +48,18 @@
             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3"/><path d="M4.5 4.5V9H9"/></svg>
           </button>
         </div>
-        <div class="seg-group" role="group" aria-label="Mode">
-          <button id="mode-chat" class="seg on" title="Just chat: no tools">Chat</button>
-          <button id="mode-work" class="seg" title="Let her work in a project folder; you approve each action">Work</button>
-          <button id="mode-story" class="seg" title="Visual-novel Story mode">Story</button>
+        <div class="header-actions">
+          <div class="seg-group" role="group" aria-label="Mode">
+            <button id="mode-chat" class="seg on" title="Just chat: no tools">Chat</button>
+            <button id="mode-work" class="seg" title="Let her work in a project folder; you approve each action">Work</button>
+            <button id="mode-story" class="seg" title="Visual-novel Story mode">Story</button>
+          </div>
+          <button id="view" type="button" class="icon" aria-pressed="false" title="Put her behind the chat" aria-label="Put her behind the chat">
+            <svg class="view-split" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 12h16"/></svg>
+            <svg class="view-behind" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="12" cy="10" r="2.6"/><path d="M7.5 20c.4-3 2-4.6 4.5-4.6s4.1 1.600 4.500 4.600" stroke-linecap="round"/></svg>
+          </button>
+          <button id="reset" class="ghost" title="Start a fresh conversation">New chat</button>
         </div>
-        <button id="view" type="button" class="icon" aria-pressed="false" title="Put her behind the chat" aria-label="Put her behind the chat">
-          <svg class="view-split" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M4 12h16"/></svg>
-          <svg class="view-behind" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="12" cy="10" r="2.6"/><path d="M7.5 20c.4-3 2-4.6 4.5-4.6s4.1 1.600 4.500 4.600" stroke-linecap="round"/></svg>
-        </button>
-        <button id="reset" class="ghost" title="Start a fresh conversation">New chat</button>
       </header>
       <div id="workbar" class="workbar" hidden>
         <div id="worksummary" class="worksummary">
@@ -152,11 +154,12 @@
           <button class="seg on" aria-current="page">Story</button>
         </div>
         <div id="story-hud" class="story-hud">Choose a scenario</div>
-        <div class="story-bar-actions">
+        <button id="story-menu" type="button" class="story-menu-btn" aria-expanded="false" aria-controls="story-bar-actions" aria-label="Stories, saves and status" title="Stories, saves and status">☰</button>
+        <div id="story-bar-actions" class="story-bar-actions">
           <button id="story-open-picker" type="button" class="ghost">Stories</button>
           <button id="story-toggle-slots" type="button" class="ghost">Save / Load</button>
-          <button id="story-toggle-portrait" type="button" class="ghost" aria-pressed="true" title="Show or hide protagonist portrait">Portrait</button>
           <button id="story-toggle-status" type="button" class="ghost" title="Inspect affection, flags, and beat">Status</button>
+          <button id="story-toggle-options" type="button" class="ghost" title="Reading speed">Options</button>
         </div>
       </header>
 
@@ -167,13 +170,21 @@
           <h2>Story mode</h2>
           <p class="story-picker-lead">Pick a scenario to play. Type your choices freely in your own words.</p>
           <div id="story-picker-list" class="story-picker-list"></div>
+          <div id="story-remote" class="story-remote"></div>
         </div>
       </div>
 
       <div id="story-stage" class="story-stage" hidden>
         <div id="story-bg" class="story-bg"></div>
-        <div id="story-cg" class="story-cg" hidden><img id="story-cg-img" alt=""></div>
-        <div id="story-sprites" class="story-sprites"></div>
+        <div class="story-art">
+          <div id="story-cg" class="story-cg off"></div>
+          <div id="story-sprites" class="story-sprites"></div>
+        </div>
+        <div class="story-view-btns">
+          <button id="story-toggle-text" type="button" class="story-view-btn" aria-pressed="false" title="Hide the text to see the picture">Hide text</button>
+          <button id="story-toggle-picture" type="button" class="story-view-btn" title="Swap between this scene's picture and the characters" hidden>Show characters</button>
+          <button id="story-toggle-voice" type="button" class="story-view-btn" aria-pressed="false" title="Read the story with your device's voice" hidden>Read aloud</button>
+        </div>
 
         <div id="story-loading" class="story-loading" role="status" aria-live="polite" aria-busy="true" hidden>
           <div class="story-loading-card">
@@ -205,13 +216,20 @@
               <div id="story-protagonist-placeholder" class="story-protagonist-placeholder" hidden aria-hidden="true">
                 <svg viewBox="0 0 64 64" width="44" height="44" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="32" cy="23" r="11"/><path d="M14 54c2-11 9-17 18-17s16 6 18 17"/></svg>
               </div>
-              <span id="story-protagonist-name" class="story-protagonist-name"></span>
+              <div class="story-protagonist-text">
+                <span id="story-protagonist-name" class="story-protagonist-name"></span>
+                <div id="story-demo-note" class="story-demo-note" hidden></div>
+              </div>
+              <button id="story-toggle-footer" type="button" class="story-footer-btn" aria-expanded="true" aria-label="Hide this bar" title="Hide this bar">▾</button>
             </div>
             <div class="story-dialogue">
               <div id="story-text" class="story-feed" role="log" aria-live="polite"></div>
               <div class="story-composer">
+                <div class="story-pager">
+                  <button id="story-auto" type="button" class="story-auto" aria-pressed="false" title="Scroll by itself at your reading speed">Auto</button>
+                  <button id="story-next" type="button" class="story-next" hidden>Next ▾</button>
+                </div>
                 <div id="story-choices" class="story-choices" hidden></div>
-                <div id="story-demo-note" class="story-demo-note" hidden></div>
                 <form id="story-form" class="story-form">
                   <input id="story-input" type="text" placeholder="Type what you say or do…" autocomplete="off">
                   <button id="story-send" type="submit" class="primary">Send</button>
@@ -245,6 +263,25 @@
           <button id="story-status-close" type="button" class="ghost">Close</button>
         </div>
         <pre id="story-status-body" class="story-drawer-body story-status-pre"></pre>
+      </aside>
+
+      <aside id="story-options-drawer" class="story-drawer" hidden>
+        <div class="story-drawer-head">
+          <h3>Options</h3>
+          <button id="story-options-close" type="button" class="ghost">Close</button>
+        </div>
+        <div class="story-drawer-body">
+          <label class="story-option" for="story-speed">Auto reading speed: <output id="story-speed-value"></output></label>
+          <input id="story-speed" type="range" min="80" max="600" step="10">
+          <p class="story-option-hint">How fast <strong>Auto</strong> types and scrolls the text.</p>
+          <div id="story-voice-options" class="story-voice-options" hidden>
+            <label class="story-option" for="story-voice">Voice</label>
+            <select id="story-voice"></select>
+            <label class="story-option" for="story-voice-rate">Voice speed</label>
+            <select id="story-voice-rate"></select>
+            <p class="story-option-hint">An "online" voice sends the text to its maker; the others stay on this device. The chat uses the same two settings.</p>
+          </div>
+        </div>
       </aside>
 
       <div id="story-credits" class="story-credits" hidden role="dialog" aria-label="Ending credits">
