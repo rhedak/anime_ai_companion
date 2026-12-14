@@ -41,13 +41,18 @@ The format and the engine are documented: `site/pages/story-mode.md` ("Your own 
    node .claude/skills/make-story/scripts/walk-demo.mjs <story-folder>/story.json   # the way the demo plays it
    ```
 
-   Both end with `no problems` and should reach every ending.
+   Both end with `no problems` and should reach every ending. For a story with `carryOver`, `walk-demo.mjs` also starts from
+   every end state of the earlier story that carries over (it looks for that story's folder next to this one, or takes its
+   `story.json` as a second argument), so lines that test the earlier flags or need carried trust count as shown.
 
 ## Try it
 
 ```bash
 node .claude/skills/make-story/scripts/try-story.mjs ../anime_ai_companion-packs/stories-src/<id> --out <scratch>/try
 ```
+
+Give several story folders to stage them together, for example a sequel and the story it continues: play the first to an
+ending, then open the sequel and start it from that game.
 
 It stages the demo with the unpublished story as a download and prints how to serve it; `?story=<id>` opens the story
 directly. Run it again after a change and reload. To view it with the built-in browser, add a temporary static-server
