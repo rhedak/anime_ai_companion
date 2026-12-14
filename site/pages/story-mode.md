@@ -128,16 +128,17 @@ The game keeps a copy of every ending you reach, so a new game of the earlier st
 "carryOver": {
   "from": "malfoid-year1",
   "prefix": "y1_",
-  "endings": ["end_rivals", "end_spark", "end_together"],
+  "endings": ["rivals", "spark", "together"],
   "affection": ["draconia", "hermione", "ron"],
-  "fresh": { "label": "Start fresh (the book's Year One)", "ending": "end_rivals", "endingTitle": "Rivals", "flags": ["train_refused", "seeker"] },
+  "fresh": { "label": "Start fresh (the book's Year One)", "ending": "rivals", "endingTitle": "Rivals", "flags": ["train_refused", "seeker"] },
   "recap": [ { "requires": { "flags": ["y1_train_shook_hand"] }, "text": "Harry shook Draconia's hand on the train in first year." } ]
 }
 ```
 
 - `from` is the earlier story's `id`. Its title is used in the question, or `title` if that story is not installed.
-- `endings` are the endings a game may carry over from. Leave it out and every ending can.
-- The earlier game's flags come over with `prefix` in front, and so does the id of its ending (`y1_end_spark`). Test them in `requires` like any
+- `endings` are the endings a game may carry over from: the `id` in an ending beat's `ending`, not the beat's own id. Leave it out and every
+  ending can.
+- The earlier game's flags come over with `prefix` in front, and so does the id of its ending (`y1_spark`). Test them in `requires` like any
   other flag. `flags` limits which ones come over.
 - `affection` names the characters whose numbers come over. The others start at 0.
 - `fresh` is the start without a save: the ending to take as given, and its flags and numbers. They get the same prefix.
