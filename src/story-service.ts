@@ -5,7 +5,8 @@ import {
   applyStoryUpdate,
   buildStorySystemPrompt,
   buildStoryTurnContext,
-  createInitialStoryState,
+  carryFromTitle,
+  createCarriedStoryState,
   deleteSaveFile,
   isStoryId,
   listSaveSlots,
@@ -329,6 +330,7 @@ export function createStoryService(deps: StoryServiceDeps) {
           });
         }
         writeSaveFile(deps.savesDir, manifest.id, "auto", state);
+        keepEnding(prev);
       }
       emitState();
       emitCatalog();
@@ -338,6 +340,16 @@ export function createStoryService(deps: StoryServiceDeps) {
       deps.broadcast({ type: "story-error", message: ev.message });
       emitState();
     }
+  }
+
+  /**
+   * A copy of the game as it reached an ending, which a new game does not overwrite: a story that continues this one can start from it.
+   * One per ending; playing to the same ending again replaces it.
+   */
+  function keepEnding(prev: StorySaveState): void {
+    if (!manifest || !state?.ending || prev.ending) return;
+    const slot = `finished-${state.ending.id}`;
+    if (isStoryId(slot)) writeSaveFile(deps.savesDir, manifest.id, slot, state);
   }
 
   function ensureProvider(): Provider {
@@ -365,16 +377,28 @@ export function createStoryService(deps: StoryServiceDeps) {
     return listStories(deps.bundledStoriesDir, deps.userStoriesDir, deps.savesDir);
   }
 
-  function startNew(storyId: string, protagonistName?: string): { ok: true } | { ok: false; error: string } {
+  /**
+   * A new game. For a story that continues another, `carry` is "fresh" (also when it is missing) or the earlier story's save to start from.
+   */
+  function startNew(storyId: string, protagonistName?: string, carry?: string): { ok: true } | { ok: false; error: string } {
     if (deps.isBasicMode()) {
       return { ok: false, error: "Story mode needs a real brain (Claude Code, Antigravity, Grok Build, opencode, or Ollama)." };
     }
     const loaded = loadStory(storyId, deps.bundledStoriesDir, deps.userStoriesDir);
     if (!loaded) return { ok: false, error: `Story "${storyId}" was not found.` };
+    const from = loaded.manifest.carryOver;
+    const fresh = createCarriedStoryState(
+      loaded.manifest,
+      deps.savesDir,
+      from ? carryFromTitle(from, deps.bundledStoriesDir, deps.userStoriesDir) : "",
+      typeof carry === "string" && isStoryId(carry) ? carry : undefined,
+      protagonistName,
+    );
+    if (!fresh) return { ok: false, error: "That save cannot start this story: it was not found, or it did not reach an ending this story continues from." };
     resetProvider();
     arrival = null;
     manifest = loaded.manifest;
-    state = createInitialStoryState(manifest, protagonistName);
+    state = fresh;
     writeSaveFile(deps.savesDir, manifest.id, "auto", state);
     busy = true;
     rawBuffer = "";

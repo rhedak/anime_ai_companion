@@ -118,6 +118,35 @@ text, or before it with `"before": true`, so a reaction to a past choice is writ
 
 The full app gives the brain the `summary` and ignores `script`; the choices and their conditions are the same in both.
 
+### A story that continues another
+
+A second year or a sequel can carry the player's game over. With `carryOver` in its `story.json`, starting it asks first: **start fresh**,
+or **continue from** a game of the earlier story that reached an ending. Each of those is listed with its ending, its date and its numbers.
+The game keeps a copy of every ending you reach, so a new game of the earlier story does not lose it.
+
+```json
+"carryOver": {
+  "from": "malfoid-year1",
+  "prefix": "y1_",
+  "endings": ["end_rivals", "end_spark", "end_together"],
+  "affection": ["draconia", "hermione", "ron"],
+  "fresh": { "label": "Start fresh (the book's Year One)", "ending": "end_rivals", "endingTitle": "Rivals", "flags": ["train_refused", "seeker"] },
+  "recap": [ { "requires": { "flags": ["y1_train_shook_hand"] }, "text": "Harry shook Draconia's hand on the train in first year." } ]
+}
+```
+
+- `from` is the earlier story's `id`. Its title is used in the question, or `title` if that story is not installed.
+- `endings` are the endings a game may carry over from. Leave it out and every ending can.
+- The earlier game's flags come over with `prefix` in front, and so does the id of its ending (`y1_end_spark`). Test them in `requires` like any
+  other flag. `flags` limits which ones come over.
+- `affection` names the characters whose numbers come over. The others start at 0.
+- `fresh` is the start without a save: the ending to take as given, and its flags and numbers. They get the same prefix.
+- `recap` lines whose `requires` hold at the start tell the brain what happened before. The demo shows nothing of them; write those
+  reactions into the scenes with `script.also` instead.
+
+The browser demo asks the same, with the games kept in your browser. A link to the story asks too, as long as a finished game of the earlier
+story is there. Saves made in the app and saves made in the demo do not see each other.
+
 ### Other settings
 
 | Setting | What it does |

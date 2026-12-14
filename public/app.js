@@ -1492,8 +1492,8 @@ function handle(msg) {
     case "story-error":
     case "story-remote":
     case "story-install-progress":
-      // `open` comes only from the demo's story link: go to Story mode, as the button would.
-      if (msg.type === "story-state" && msg.open) {
+      // `open` and `ask` come only from the demo's story link: go to Story mode, as the button would.
+      if ((msg.type === "story-state" && msg.open) || (msg.type === "story-catalog" && typeof msg.ask === "string")) {
         document.body.classList.add("in-story");
         storyUI.enter();
       }

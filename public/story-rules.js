@@ -108,6 +108,85 @@ export function takePictures(text) {
   return { text: lines.join("\n\n"), marks };
 }
 
+const ID = /^[a-z0-9][a-z0-9_-]{0,47}$/;
+/** @param {unknown} v @returns {string[]} */
+const ids = (v) => [...new Set(list(v).map((x) => x.trim().toLowerCase()).filter((x) => ID.test(x)))];
+/** @param {unknown} v @param {number} max */
+const line = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+/**
+ * A story's `carryOver`: it continues another story (`from`), and a new game starts either fresh or from a save of that story that reached
+ * one of its `endings` (all of them when none are listed). The flags of that save (only those in `flags`, when listed) come over with
+ * `prefix` in front, and so does the ending's id; each character's value comes over for the characters in `affection` (all of this story's,
+ * when none are listed). `fresh` is the start without a save: an ending of the earlier story to assume, its flags and values. `recap` lines
+ * whose condition holds at the start tell a brain what happened before. Checked here because the demo reads a story.json as it is written.
+ * @param {any} manifest
+ * @returns {null | { from: string; title: string; prefix: string; endings: string[]; flags: string[] | null; affection: string[] | null;
+ *   fresh: { label: string; ending: string; endingTitle: string; flags: string[]; affection: Record<string, number> }; recap: Array<{ requires?: any; text: string }> }}
+ */
+export function carryOverOf(manifest) {
+  const c = manifest?.carryOver;
+  if (!c || typeof c !== "object" || typeof c.from !== "string" || !ID.test(c.from) || c.from === manifest.id) return null;
+  const fresh = c.fresh && typeof c.fresh === "object" ? c.fresh : {};
+  /** @type {Record<string, number>} */
+  const freshValues = {};
+  for (const [k, n] of Object.entries(nums(fresh.affection))) if (ID.test(k) && Number.isFinite(n)) freshValues[k] = Math.max(-1000, Math.min(1000, Math.round(n)));
+  const prefix = typeof c.prefix === "string" && /^[a-z0-9_-]{0,12}$/.test(c.prefix) ? c.prefix : "";
+  return {
+    from: c.from,
+    title: line(c.title, 80),
+    prefix,
+    endings: ids(c.endings),
+    flags: Array.isArray(c.flags) ? ids(c.flags) : null,
+    affection: Array.isArray(c.affection) ? ids(c.affection) : null,
+    fresh: {
+      label: line(fresh.label, 80) || "Start fresh",
+      ending: typeof fresh.ending === "string" && ID.test(fresh.ending) ? fresh.ending : "",
+      endingTitle: line(fresh.endingTitle, 80),
+      flags: ids(fresh.flags),
+      affection: freshValues,
+    },
+    recap: (Array.isArray(c.recap) ? c.recap : [])
+      .filter((r) => r && typeof r === "object" && line(r.text, 400))
+      .map((r) => ({ requires: r.requires, text: line(r.text, 400) }))
+      .slice(0, 60),
+  };
+}
+
+/**
+ * Whether a save of the earlier story can start this one: it reached an ending, one of the listed ones if the story lists them.
+ * @param {NonNullable<ReturnType<typeof carryOverOf>>} carry
+ * @param {any} saved
+ */
+export function canCarry(carry, saved) {
+  const ending = saved?.ending?.id;
+  if (!saved || saved.storyId !== carry.from || typeof ending !== "string") return false;
+  return !carry.endings.length || carry.endings.includes(ending);
+}
+
+/**
+ * What a new game of a continuing story starts with: the flags and values of a finished save of the earlier story (fresh when `saved` is
+ * null), and a note of where it came from, with the recap lines that hold.
+ * @param {NonNullable<ReturnType<typeof carryOverOf>>} carry
+ * @param {string[]} characterIds this story's characters
+ * @param {any} saved a save that `canCarry`, or null
+ * @param {string} fromTitle what the earlier story is called
+ */
+export function carriedStart(carry, characterIds, saved, fromTitle) {
+  const ending = saved ? { id: String(saved.ending.id), title: line(saved.ending.title, 80) || String(saved.ending.id) } : carry.fresh.ending ? { id: carry.fresh.ending, title: carry.fresh.endingTitle || carry.fresh.ending } : null;
+  const earlier = saved ? list(saved.flags).filter((f) => ID.test(f) && (!carry.flags || carry.flags.includes(f))) : carry.fresh.flags;
+  const flags = [...new Set([...earlier, ...(ending ? [ending.id] : [])].map((f) => `${carry.prefix}${f}`).filter((f) => ID.test(f)))];
+  /** @type {Record<string, number>} */
+  const affection = {};
+  const values = saved ? nums(saved.affection) : carry.fresh.affection;
+  for (const id of characterIds) {
+    const n = values[id];
+    affection[id] = (!carry.affection || carry.affection.includes(id)) && typeof n === "number" && Number.isFinite(n) ? n : 0;
+  }
+  const recap = carry.recap.filter((r) => conditionHolds(r.requires, { flags, affection })).map((r) => r.text);
+  return { flags, affection, carried: { from: carry.from, fromTitle, fresh: !saved, ending, recap } };
+}
+
 /**
  * Whether the player has not answered in the current scene yet: no line of theirs since the story entered it.
  * @param {Array<{ role: string; beatId: string }>} turns

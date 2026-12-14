@@ -529,6 +529,11 @@ body.in-story main > .panel { display: none; }
 .story-name-row { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
 .story-name-row input { width: 180px; padding: 6px 10px; border-radius: var(--radius-sm); border: 1px solid var(--story-line); background: var(--fill-1); color: var(--text); }
 .story-card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.story-carry { display: flex; flex-direction: column; align-items: stretch; gap: 8px; margin-top: 4px; }
+.story-carry-question, .story-carry-none { margin: 0; font-size: 13px; color: var(--muted); }
+.story-carry-option { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; }
+.story-carry-option small { font-size: 12px; opacity: 0.8; }
+.story-carry > .ghost:last-child { align-self: flex-start; }
 .story-remote { margin-top: 28px; display: flex; flex-direction: column; gap: 12px; }
 .story-remote > button { align-self: flex-start; }
 .story-remote > h3 { margin: 0; font-size: 1rem; color: var(--muted); font-weight: 600; }

@@ -814,6 +814,9 @@ export function createStoryUI(hooks) {
     errorEl.hidden = !msg;
   }
 
+  /** The story whose card is asking how a new game starts (fresh, or from a finished game of the story it continues), or "". */
+  let carryAsk = "";
+
   function renderPicker() {
     pickerList.replaceChildren();
     if (!catalog.length) {
@@ -888,19 +891,94 @@ export function createStoryUI(hooks) {
       startBtn.type = "button";
       startBtn.className = item.hasAutoSave ? "ghost" : "primary";
       startBtn.textContent = item.hasAutoSave ? "New game" : "Start story";
-      startBtn.addEventListener("click", () => {
+      const begin = (carry) => {
         showError("");
         inPicker = false;
         picker.hidden = true;
         stage.hidden = false;
         setTextHidden(false);
-        hooks.send({ type: "story-start", storyId: item.id, protagonistName: nameInput.value.trim() || item.defaultProtagonistName });
+        hooks.send({ type: "story-start", storyId: item.id, protagonistName: nameInput.value.trim() || item.defaultProtagonistName, ...(carry ? { carry } : {}) });
+      };
+      // A story that continues another asks first: fresh, or from a finished game of the earlier one.
+      startBtn.addEventListener("click", () => {
+        if (!item.carryOver) return begin();
+        carryAsk = item.id;
+        carryChoice(item, actions, begin);
       });
       actions.appendChild(startBtn);
 
       card.appendChild(actions);
+      // The question stays open when the list is drawn again (a catalog comes after every scene and save).
+      if (item.carryOver && carryAsk === item.id) carryChoice(item, actions, begin);
       pickerList.appendChild(card);
     }
+  }
+
+  /**
+   * The question a new game of a continuing story asks, in place of the card's buttons: start fresh, or from one of the finished saves of
+   * the story it continues, each named by its ending, its date and the values it brings.
+   */
+  function carryChoice(item, actions, begin) {
+    const box = document.createElement("div");
+    box.className = "story-carry";
+    const q = document.createElement("p");
+    q.className = "story-carry-question";
+    q.textContent = `This story continues ${item.carryOver.fromTitle}. How do you want to start?`;
+    box.appendChild(q);
+    const option = (label, detail, carry, primary) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `story-carry-option ${primary ? "primary" : "ghost"}`;
+      const title = document.createElement("span");
+      title.textContent = label;
+      btn.appendChild(title);
+      if (detail) {
+        const small = document.createElement("small");
+        small.textContent = detail;
+        btn.appendChild(small);
+      }
+      btn.addEventListener("click", () => {
+        carryAsk = "";
+        begin(carry);
+      });
+      box.appendChild(btn);
+    };
+    const names = Object.fromEntries((item.characters || []).map((c) => [c.id, c.name]));
+    const saves = item.carryOver.saves || [];
+    const valuesOf = (affection) =>
+      Object.entries(affection || {})
+        .filter(([id, n]) => names[id] && n)
+        .map(([id, n]) => `${names[id]} ${n > 0 ? "+" : ""}${n}`)
+        .join(" · ");
+    const fresh = item.carryOver;
+    option(
+      fresh.freshLabel,
+      [fresh.freshEnding && `As if it ended “${fresh.freshEnding}”`, valuesOf(fresh.freshAffection) || "everyone starts at 0"].filter(Boolean).join(" · "),
+      "fresh",
+      !saves.length,
+    );
+    saves.forEach((save, i) => {
+      const values = valuesOf(save.affection);
+      const date = new Date(save.updatedAt).toLocaleDateString();
+      option(`Continue from: ${save.ending.title}`, [date, values].filter(Boolean).join(" · "), save.key, i === 0);
+    });
+    if (!saves.length) {
+      const none = document.createElement("p");
+      none.className = "story-carry-none";
+      none.textContent = `No finished game of ${item.carryOver.fromTitle} was found here. Play it to an ending to carry your choices over.`;
+      box.appendChild(none);
+    }
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "ghost";
+    cancel.textContent = "Back";
+    cancel.addEventListener("click", () => {
+      carryAsk = "";
+      box.replaceWith(actions);
+    });
+    box.appendChild(cancel);
+    actions.replaceWith(box);
+    box.querySelector("button")?.focus();
   }
 
   const megabytes = (bytes) => `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
@@ -1647,6 +1725,13 @@ export function createStoryUI(hooks) {
     handleMessage(msg) {
       if (msg.type === "story-catalog") {
         catalog = Array.isArray(msg.stories) ? msg.stories : [];
+        // The demo's link to a continuing story, with a finished game of the earlier one here: ask on its card.
+        if (typeof msg.ask === "string" && catalog.some((item) => item.id === msg.ask && item.carryOver)) {
+          carryAsk = msg.ask;
+          inPicker = true;
+          picker.hidden = false;
+          stage.hidden = true;
+        }
         renderPicker();
         renderRemote();
         return true;

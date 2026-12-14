@@ -30,6 +30,10 @@ The format and the engine are documented: `site/pages/story-mode.md` ("Your own 
    give something away. Set the beat's `"art"` too: the full app shows it on the last paragraph of the scene the brain
    writes. Draw the moment before the choice, and give the routes where it would be wrong their own (`art.variants`, an
    empty `id` for none); a person who may not be there is the usual reason. `make-story-art` has the sources.
+   A later year or sequel sets `carryOver` (`site/pages/story-mode.md`, "A story that continues another"): which endings
+   carry, a prefix for the earlier flags (`y1_`), whose numbers come over, a `fresh` start (the book's path) and `recap`
+   lines for the brain. Test the carried flags in `requires` and `also` like the story's own, and play it both fresh and
+   from each ending the earlier story allows.
 4. Check every path:
 
    ```bash

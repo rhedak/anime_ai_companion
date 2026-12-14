@@ -2221,7 +2221,11 @@ wss.on("connection", (ws) => {
         if (listed.ok && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: "story-remote", stories: listed.stories }));
       }
     } else if (msg.type === "story-start" && typeof msg.storyId === "string") {
-      const res = story.startNew(msg.storyId, typeof msg.protagonistName === "string" ? msg.protagonistName : undefined);
+      const res = story.startNew(
+        msg.storyId,
+        typeof msg.protagonistName === "string" ? msg.protagonistName : undefined,
+        typeof msg.carry === "string" ? msg.carry : undefined,
+      );
       if (!res.ok) ws.send(JSON.stringify({ type: "story-error", message: res.error }));
     } else if (msg.type === "story-resume" && typeof msg.storyId === "string") {
       const slot = typeof msg.slot === "string" && msg.slot ? msg.slot : "auto";

@@ -4,7 +4,7 @@
  * handcrafted beat prose + clickable choices, and persists saves in localStorage.
  */
 
-import { beatArt, beatScript, justArrived, openBranches, whenLabel, takePictures } from "../public/story-rules.js";
+import { beatArt, beatScript, canCarry, carriedStart, carryOverOf, justArrived, openBranches, whenLabel, takePictures } from "../public/story-rules.js";
 import { PACKS_SITE } from "./remote-packs.js";
 
 const DOWNLOAD_URL = "https://rhedak.github.io/anime_ai_companion/download.html";
@@ -400,6 +400,37 @@ export function createDemoStory({
     return slots;
   }
 
+  /** What the story a continuing one starts from is called: its title when it is here, else what the continuing one calls it. */
+  function carryTitle(carry) {
+    return manifests.find((x) => x.id === carry.from)?.title ?? (carry.title || carry.from);
+  }
+
+  /**
+   * The finished games of the story a continuing one starts from, kept in this browser, newest first: the auto-save, the slots and the copy
+   * kept of each ending reached, one of each.
+   */
+  function carrySaves(carry) {
+    const keys = ["auto", "slot-1", "slot-2", "slot-3"];
+    const base = storageKey(carry.from, "");
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const slot = localStorage.key(i)?.slice(base.length) ?? "";
+        if (localStorage.key(i)?.startsWith(base) && slot.startsWith("finished-") && STORY_ID.test(slot)) keys.push(slot);
+      }
+    } catch {}
+    const seen = new Set();
+    const out = [];
+    for (const key of keys) {
+      const saved = readLocal(storageKey(carry.from, key));
+      if (!canCarry(carry, saved)) continue;
+      const same = `${saved.ending.id}:${saved.updatedAt}`;
+      if (seen.has(same)) continue;
+      seen.add(same);
+      out.push({ key, protagonistName: saved.protagonistName, ending: saved.ending, affection: { ...saved.affection }, updatedAt: saved.updatedAt ?? 0 });
+    }
+    return out.sort((a, b) => b.updatedAt - a.updatedAt || Number(b.key.startsWith("finished-")) - Number(a.key.startsWith("finished-")));
+  }
+
   function resolveSprite(packName, emotion) {
     const info = packs[packName];
     if (!info) return null;
@@ -582,8 +613,24 @@ export function createDemoStory({
           : null,
         slots: listSlots(m.id),
         coverBg: null,
+        ...carryItem(m),
       };
     });
+  }
+
+  /** The question a new game of a continuing story asks, as the catalog gives it. */
+  function carryItem(m) {
+    const carry = carryOverOf(m);
+    if (!carry) return {};
+    return {
+      carryOver: {
+        fromTitle: carryTitle(carry),
+        freshLabel: carry.fresh.label,
+        freshEnding: carry.fresh.endingTitle || carry.fresh.ending,
+        freshAffection: { ...carry.fresh.affection },
+        saves: carrySaves(carry),
+      },
+    };
   }
 
   function emitCatalog() {
@@ -620,11 +667,24 @@ export function createDemoStory({
       updatedAt: Date.now(),
     };
     writeLocal(storageKey(manifest.id, "auto"), next);
+    // A copy of the game at each ending reached, which a new game does not overwrite: a story that continues this one starts from it.
+    if (next.ending && !prevState.ending && STORY_ID.test(`finished-${next.ending.id}`)) writeLocal(storageKey(manifest.id, `finished-${next.ending.id}`), next);
     return next;
   }
 
-  /** A new game of a story, from its first beat. */
-  function startStory(m, name) {
+  /**
+   * A new game of a story, from its first beat. A story that continues another starts fresh, or from the earlier story's save `carry`;
+   * false when that save cannot start it.
+   */
+  function startStory(m, name, carry) {
+    const from = carryOverOf(m);
+    let start = null;
+    if (from) {
+      const saved = typeof carry === "string" && carry !== "fresh" && STORY_ID.test(carry) ? readLocal(storageKey(from.from, carry)) : null;
+      if (saved && !canCarry(from, saved)) return false;
+      if (carry && carry !== "fresh" && !saved) return false;
+      start = carriedStart(from, m.characters.map((c) => c.id), saved, carryTitle(from));
+    }
     activeManifest = m;
     const affection = {};
     for (const c of m.characters) affection[c.id] = 0;
@@ -640,13 +700,15 @@ export function createDemoStory({
       speaker: "narrator",
       speakerName: "Narrator",
       emotion: "neutral",
-      affection,
-      flags: [],
+      affection: start ? start.affection : affection,
+      flags: start ? start.flags : [],
+      ...(start ? { carried: start.carried } : {}),
       ending: null,
       turns: [],
       updatedAt: Date.now(),
     };
     state = enterBeat(m, base, m.startBeat);
+    return true;
   }
 
   function resumeStory(m, saved) {
@@ -680,8 +742,13 @@ export function createDemoStory({
     const m = manifests.find((x) => x.id === id);
     if (!m) return problem || `There is no story called "${id}" for this link to open.`;
     const saved = readLocal(storageKey(id, "auto"));
+    const carry = carryOverOf(m);
     if (saved && !saved.ending) resumeStory(m, saved);
-    else startStory(m);
+    else if (carry && carrySaves(carry).length) {
+      // A finished game of the story it continues is here: the visitor chooses, on the story's card, whether to carry it over.
+      out({ type: "story-catalog", stories: getCatalog(), ask: id });
+      return null;
+    } else startStory(m);
     out({ type: "story-state", state: toClientState(), open: true });
     emitCatalog();
     return null;
@@ -729,7 +796,10 @@ export function createDemoStory({
           out({ type: "story-error", message: `Story "${msg.storyId}" is not available in the demo.` });
           return true;
         }
-        startStory(m, msg.protagonistName);
+        if (!startStory(m, msg.protagonistName, msg.carry)) {
+          out({ type: "story-error", message: "That saved game cannot start this story: it was not found, or it did not reach an ending this story continues from." });
+          return true;
+        }
         emitState();
         emitCatalog();
         return true;

@@ -1,6 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
-import { conditionHolds as sharedConditionHolds, openBranches as sharedOpenBranches, whenLabel as sharedWhenLabel } from "../public/story-rules.js";
+import {
+  canCarry,
+  carriedStart,
+  carryOverOf,
+  conditionHolds as sharedConditionHolds,
+  openBranches as sharedOpenBranches,
+  whenLabel as sharedWhenLabel,
+  type StoryCarried,
+  type StoryCarryOver,
+} from "../public/story-rules.js";
+
+export type { StoryCarried, StoryCarryOver };
 
 export type StorySlot = "left" | "center" | "right";
 export type StoryEmotion = "neutral" | "happy" | "shy" | "surprised" | "sad" | "angry" | "thinking";
@@ -131,6 +142,8 @@ export interface StoryManifest {
   flags: string[];
   anytimeEndings: StoryAnytimeEnding[];
   beats: StoryBeat[];
+  /** The story this one continues, and how a new game starts from a finished save of it (`carryOverOf` in `public/story-rules.js`). */
+  carryOver: StoryCarryOver | null;
 }
 
 export interface StoryTurnEntry {
@@ -168,6 +181,8 @@ export interface StorySaveState {
   divergenceScore: number;
   suggestWorkMode: boolean;
   ending: { id: string; title: string } | null;
+  /** For a story that continues another: what this game started from. */
+  carried?: StoryCarried;
   turns: StoryTurnEntry[];
   updatedAt: number;
 }
@@ -199,6 +214,18 @@ export interface StoryCatalogItem {
   autoSaveSummary: StorySaveSlotSummary | null;
   slots: StorySaveSlotSummary[];
   coverBg: string | null;
+  /** For a story that continues another: the question a new game asks, fresh or from one of these finished saves. */
+  carryOver?: { fromTitle: string; freshLabel: string; freshEnding: string; freshAffection: Record<string, number>; saves: StoryCarrySave[] };
+}
+
+/** A finished save of the earlier story that a new game of the continuing one may start from. */
+export interface StoryCarrySave {
+  /** Its file in the earlier story's saves: `auto`, a slot, or `finished-<ending>`. */
+  key: string;
+  protagonistName: string;
+  ending: { id: string; title: string };
+  affection: Record<string, number>;
+  updatedAt: number;
 }
 
 export interface StoryTagUpdate {
@@ -407,6 +434,7 @@ export function normalizeStory(raw: unknown, id: string): StoryManifest | null {
     flags: flagList(raw.flags),
     anytimeEndings,
     beats,
+    carryOver: carryOverOf({ id, carryOver: raw.carryOver }),
   };
 }
 
@@ -534,10 +562,77 @@ export function listStories(bundledDir: string, userDir: string, savesDir: strin
         autoSaveSummary: auto ? summarizeSave("auto", "Auto-save", auto) : null,
         slots,
         coverBg: hasCover && startBg ? `/story-bg/${encodeURIComponent(manifest.id)}/${encodeURIComponent(startBg)}` : null,
+        ...(manifest.carryOver
+          ? {
+              carryOver: {
+                fromTitle: carryFromTitle(manifest.carryOver, bundledDir, userDir),
+                freshLabel: manifest.carryOver.fresh.label,
+                freshEnding: manifest.carryOver.fresh.endingTitle || manifest.carryOver.fresh.ending,
+                freshAffection: { ...manifest.carryOver.fresh.affection },
+                saves: carrySaves(savesDir, manifest.carryOver),
+              },
+            }
+          : {}),
       });
     }
   }
   return items;
+}
+
+/** What the earlier story is called: its own title when it is here, else what the continuing story calls it, else its id. */
+export function carryFromTitle(carry: StoryCarryOver, bundledDir: string, userDir: string): string {
+  return loadStory(carry.from, bundledDir, userDir)?.manifest.title ?? (carry.title || carry.from);
+}
+
+/**
+ * The saves of the earlier story that a new game may start from, newest first: the auto-save, the slots and the copy kept of each ending
+ * reached (`finished-<ending>`), one of each, and only those at an ending the story takes.
+ */
+export function carrySaves(savesDir: string, carry: StoryCarryOver): StoryCarrySave[] {
+  const dir = path.join(savesDir, carry.from);
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(dir).filter((f) => f.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const out: StoryCarrySave[] = [];
+  const seen = new Set<string>();
+  for (const file of files) {
+    const key = file.slice(0, -5);
+    const data = loadSaveFile(savesDir, carry.from, key);
+    if (!data || !canCarry(carry, data) || !data.ending) continue;
+    const same = `${data.ending.id}:${data.updatedAt}`;
+    if (seen.has(same)) continue;
+    seen.add(same);
+    out.push({ key, protagonistName: data.protagonistName, ending: data.ending, affection: { ...data.affection }, updatedAt: data.updatedAt });
+  }
+  // The kept copy of an ending wins over a slot with the same game in it, so the list names the ending's own file.
+  out.sort((a, b) => b.updatedAt - a.updatedAt || Number(b.key.startsWith("finished-")) - Number(a.key.startsWith("finished-")));
+  return out;
+}
+
+/**
+ * A new game of a story that continues another: fresh (`from` "fresh" or nothing), or from the earlier story's save `from`. Null when that
+ * save is not one it can start from.
+ */
+export function createCarriedStoryState(
+  manifest: StoryManifest,
+  savesDir: string,
+  fromTitle: string,
+  from: string | undefined,
+  protagonistName?: string,
+): StorySaveState | null {
+  const state = createInitialStoryState(manifest, protagonistName);
+  const carry = manifest.carryOver;
+  if (!carry) return state;
+  let saved: StorySaveState | null = null;
+  if (from && from !== "fresh") {
+    saved = loadSaveFile(savesDir, carry.from, from);
+    if (!saved || !canCarry(carry, saved)) return null;
+  }
+  const start = carriedStart(carry, manifest.characters.map((c) => c.id), saved, fromTitle);
+  return { ...state, flags: start.flags, affection: start.affection, carried: start.carried };
 }
 
 export function createInitialStoryState(manifest: StoryManifest, protagonistName?: string): StorySaveState {
@@ -794,6 +889,19 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
     .map((b) => `  - \`${b.id}\` (${whenLabel(b)} · ${b.timeOfDay} · ${manifest.locations[b.locationId]?.name ?? b.locationId}): ${b.summary}`)
     .join("\n");
   const rules = manifest.rules.length ? [``, `## Rules of this story`, ...manifest.rules.map((r) => `- ${r}`)] : [];
+  const carried = state.carried;
+  const before = carried
+    ? [
+        ``,
+        `## Before this story`,
+        `This story continues "${carried.fromTitle}". ${
+          carried.fresh
+            ? `The player started fresh${carried.ending ? `: take it that it ended as "${carried.ending.title}"` : ""}.`
+            : `The player's own game of it ended as "${carried.ending?.title ?? "finished"}"; its ${manifest.affectionLabel.toLowerCase()} and flags carry over (the turn context shows them).`
+        }`,
+        ...carried.recap.map((r) => `- ${r}`),
+      ]
+    : [];
   const medium = manifest.medium.replace(/^(an?|the)\s+/i, "");
 
   return [
@@ -810,6 +918,7 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
     `Scenario beats (valid beat IDs; a beat is only reached through a choice the turn context lists as open):`,
     beatList,
     ...rules,
+    ...before,
     ``,
     `## Writing Craft & Anti-AI-Tells Rules`,
     `- Keep each reply crisp and screen-friendly like a real visual novel: 1–2 short sensory narration lines (wrapped in *asterisks*) and 1–3 spoken lines with clear speaker attribution when two characters share the scene.`,
@@ -949,7 +1058,8 @@ export function listSaveSlots(savesDir: string, storyId: string): StorySaveSlotS
   for (const file of fs.readdirSync(dir)) {
     if (!file.endsWith(".json")) continue;
     const slot = file.slice(0, -5);
-    if (slot === "auto" || !isStoryId(slot)) continue;
+    // The copy kept of each ending reached is for a story that continues this one, not a slot.
+    if (slot === "auto" || slot.startsWith("finished-") || !isStoryId(slot)) continue;
     const data = loadSaveFile(savesDir, storyId, slot);
     if (!data) continue;
     out.push(summarizeSave(slot, slot.replace(/^slot-/, "Slot "), data));
