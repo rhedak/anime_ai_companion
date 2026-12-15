@@ -45,11 +45,11 @@ function story() {
           ],
         },
         branches: [
-          { intent: "Together", label: "Go together.", nextBeat: "end", requires: { minAffection: { dra: 2 } } },
+          { intent: "Together", label: "Go together.", reply: "She falls in beside {name} without a word.", nextBeat: "end", requires: { minAffection: { dra: 2 } } },
           { intent: "Alone", label: "Go alone.", nextBeat: "end", requires: { maxAffection: { dra: 1 } } },
         ],
       },
-      { id: "end", day: 2, locationId: "hall", cast: [], summary: "End.", ending: { id: "end", title: "The End" }, branches: [] },
+      { id: "end", day: 2, timeOfDay: "Night", locationId: "hall", cast: [], summary: "End.", script: { text: "[picture gate] The gate.\n\nThe end." }, ending: { id: "end", title: "The End" }, branches: [] },
     ],
   };
   const s = normalizeStory(raw, "trial");
@@ -59,7 +59,7 @@ function story() {
 
 function harness() {
   const sent: any[] = [];
-  const assets = { backgrounds: {}, endings: {}, protagonist: null, protagonists: { trial: "stories/trial/protagonist.webp" }, sprites: { trial: { dra: { neutral: "s/dra/neutral.webp", happy: "s/dra/happy.webp", "happy-blink": "s/dra/happy-blink.webp" }, "dra-robes": { neutral: "s/dra-robes/neutral.webp" } } } };
+  const assets = { backgrounds: {}, endings: {}, scenes: { trial: ["gate"] }, protagonist: null, protagonists: { trial: "stories/trial/protagonist.webp" }, sprites: { trial: { dra: { neutral: "s/dra/neutral.webp", happy: "s/dra/happy.webp", "happy-blink": "s/dra/happy-blink.webp" }, "dra-robes": { neutral: "s/dra-robes/neutral.webp" } } } };
   const ctl = createDemoStory({ storiesPromise: Promise.resolve([story()]), packsPromise: Promise.resolve({}), storyAssetsPromise: Promise.resolve(assets), out: (m: any) => sent.push(m) });
   const last = () => [...sent].reverse().find((m) => m.type === "story-state")?.state;
   return { ctl, sent, last };
@@ -121,6 +121,33 @@ describe("the demo's Story mode follows a story's own rules", () => {
     );
     await ctl.handle({ type: "story-choose", index: 1 });
     assert.equal(last().ending.id, "end");
+    assert.equal(last().turns.at(-1).text, "The gate.\n\nThe end.", "a choice with no reply goes straight to the scene");
+    assert.equal(last().before, undefined);
+  });
+
+  it("a choice's reply answers it in the old scene, then the new scene starts under its heading", async () => {
+    const { ctl, last } = harness();
+    await ctl.handle({ type: "story-start", storyId: "trial" });
+    await ctl.handle({ type: "story-choose", index: 0 });
+    await ctl.handle({ type: "story-choose", index: 0 });
+    const s = last();
+    assert.equal(s.turns.at(-2).text, "Go together.");
+    assert.equal(s.turns.at(-1).text, "She falls in beside Harry without a word.\n\n[scene Day 2 · Night · Hall]\n\nThe gate.\n\nThe end.");
+    assert.deepEqual(
+      s.sceneShots.map((x: any) => x.at),
+      [2],
+      "the scene's picture keeps its paragraph",
+    );
+    assert.equal(s.before.at, 1, "the old stage stays until the reader reaches the heading");
+    assert.equal(s.before.when, "September 1991");
+    assert.equal(s.before.locationName, "Hall");
+    assert.deepEqual(
+      s.before.cast.map((m: any) => m.id),
+      ["dra"],
+    );
+    assert.deepEqual(s.cast, []);
+    await ctl.handle({ type: "story-start", storyId: "trial" });
+    assert.equal(last().before, undefined, "a new game has no stage to hold");
   });
 });
 

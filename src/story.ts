@@ -60,6 +60,8 @@ export interface StoryBranch {
   requires?: StoryCondition;
   /** The button text when the story is played without a brain (the browser demo). */
   label?: string;
+  /** Played without a brain: the paragraph that answers the choice where it was made, before the next scene. A brain writes its own. */
+  reply?: string;
 }
 
 /**
@@ -391,6 +393,7 @@ export function normalizeStory(raw: unknown, id: string): StoryManifest | null {
           setFlags: Array.isArray(br.setFlags) ? flagList(br.setFlags) : undefined,
           requires: normalizeCondition(br.requires),
           label: str(br.label).trim() || undefined,
+          reply: str(br.reply).trim() || undefined,
         })),
       script: normalizeScript(b.script),
       art: normalizeArt(b.art),

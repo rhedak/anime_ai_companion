@@ -20,7 +20,7 @@ The format and the engine are documented: `site/pages/story-mode.md` ("Your own 
 
 1. Agree an outline first, as a table of beats, choices and endings, and keep it in `stories-art/<id>/outline.md`
    with the open decisions marked. One book or year at a time; a small main path that works, more choices later.
-2. Write `story.json`. To play in the demo without a brain every beat needs a `script` and every choice a `label`.
+2. Write `story.json`. To play in the demo without a brain every beat needs a `script` and every choice a `label`, and should have a `reply`: one paragraph that answers the choice before the next scene (what the player does, and how the others take it), or the demo jumps on as if the choice was not heard. Keep a reply to what that choice does; what follows belongs to the next scene's script.
    Use `variants` when a past choice changes the whole scene, and `also` for a line or two added by it (`"before": true`
    puts it first). Say what the brain should remember in the beat's `direction`: the app ignores `script`. The brain gets a beat's
    `direction` in the reply that opens the scene and again in the reply that answers the player there, so write both

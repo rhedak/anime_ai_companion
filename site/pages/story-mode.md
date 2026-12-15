@@ -116,7 +116,16 @@ and the first whose `requires` holds is shown, so one beat can read differently 
 `script.also` is a list of extra lines, each with its own `requires` and `text`. Every line whose condition holds is added after the scene's
 text, or before it with `"before": true`, so a reaction to a past choice is written once instead of in a variant for every combination.
 
-The full app gives the brain the `summary` and ignores `script`; the choices and their conditions are the same in both.
+A choice can also carry `reply`: a paragraph that answers it where it was made, before the next scene starts under its own heading.
+Without one the demo goes straight to the next scene, which can feel as if the choice was not heard:
+
+```json
+{ "intent": "Runs for it", "label": "Run!", "nextBeat": "taken",
+  "reply": "*You run. Branches whip at your face, and Fang is already ahead of you, howling.*" }
+```
+
+The full app gives the brain the `summary` and ignores `script` and `reply` (a brain answers the choice itself); the choices and their
+conditions are the same in both.
 
 ### A story that continues another
 

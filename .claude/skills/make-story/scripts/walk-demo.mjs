@@ -39,6 +39,7 @@ function walk(id, st, trail) {
   const labels = open.map((br) => br.label);
   if (new Set(labels).size !== labels.length) problems.add(`${id}: two open choices share a label ${JSON.stringify(st)}`);
   if (labels.some((l) => !l)) problems.add(`${id}: unlabelled choice`);
+  for (const br of open) if (/\[(picture|scene)\b/.test(br.reply || "")) problems.add(`${id}: a choice's reply cannot hold [picture] or [scene] (${br.label})`);
   for (const br of open) {
     const aff = { ...st.affection }; for (const [k, v] of Object.entries(br.affection || {})) aff[k] = (aff[k] ?? 0) + v;
     const flags = [...new Set([...st.flags, ...(br.setFlags || [])])];

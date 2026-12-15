@@ -4,7 +4,7 @@
  * handcrafted beat prose + clickable choices, and persists saves in localStorage.
  */
 
-import { beatArt, beatScript, canCarry, carriedStart, carryOverOf, justArrived, openBranches, whenLabel, takePictures } from "../public/story-rules.js";
+import { beatArt, beatScript, canCarry, carriedStart, carryOverOf, justArrived, openBranches, paragraphs, whenLabel, takePictures } from "../public/story-rules.js";
 import { PACKS_SITE } from "./remote-packs.js";
 
 const DOWNLOAD_URL = "https://rhedak.github.io/anime_ai_companion/download.html";
@@ -278,6 +278,12 @@ export function createDemoStory({
   let loaded = null;
   let activeManifest = null;
   let state = null;
+  /**
+   * The stage before the newest scene, when a choice's `reply` answered it there first: the page shows it until its reader reaches the
+   * new scene's heading (paragraph `at`). Only for that turn, and not saved, as in the app.
+   * @type {{ turn: object; at: number; stage: any } | null}
+   */
+  let arrival = null;
   /** The bundled stories' ids: a downloaded story never replaces one. */
   let bundledIds = new Set();
   /** Downloaded stories' picture addresses, by story id. */
@@ -497,14 +503,9 @@ export function createDemoStory({
     };
   }
 
-  function toClientState() {
-    if (!activeManifest || !state) return null;
-    const beat = activeManifest.beats.find((b) => b.id === state.beatId) ?? activeManifest.beats[0];
-    const loc = activeManifest.locations[beat.locationId] ?? { name: beat.locationId };
-    // Only the choices whose condition holds, each keeping its place in the story's list (that index is what the page sends back).
-    const open = openBranches(beat, state);
-    const choices = (beat.branches || []).flatMap((br, idx) => (open.includes(br) ? [{ index: idx, label: choiceLabel(activeManifest, beat, idx) }] : []));
-    const cast = (state.cast || []).map((m) => {
+  /** Who stands on the stage of a game `s`, with their pictures. */
+  function castView(s) {
+    return (s.cast || []).map((m) => {
       const char = activeManifest.characters.find((c) => c.id === m.id);
       const anim =
         (m.look ? storySpriteAnims(activeManifest.id, m.look, m.emotion) : null) ??
@@ -515,14 +516,38 @@ export function createDemoStory({
         name: char?.name ?? m.id,
         slot: m.slot,
         emotion: m.emotion,
-        speaking: state.speaker === m.id,
+        speaking: s.speaker === m.id,
         ...anim,
       };
     });
-    const lead = activeManifest.characters?.[0];
-    const iconImageUrl = lead ? (storySpriteAnims(activeManifest.id, lead.id, "neutral")?.imageUrl ?? resolveSprite(lead.pack, "neutral")) : null;
+  }
+
+  /** The background of a place: its picture, else its placeholder gradient. */
+  function backdrop(locationId) {
+    const loc = activeManifest.locations[locationId] ?? { name: locationId };
     const bgs = storyAssets?.backgrounds?.[activeManifest.id] || [];
     const bgUrl = loc.bg && bgs.includes(loc.bg) ? storyPicture(activeManifest.id, "backgrounds", loc.bg) : null;
+    return { loc, bgUrl, bgPlaceholder: bgUrl ? null : (loc.placeholderGradient ?? null) };
+  }
+
+  function toClientState() {
+    if (!activeManifest || !state) return null;
+    const beat = activeManifest.beats.find((b) => b.id === state.beatId) ?? activeManifest.beats[0];
+    // Only the choices whose condition holds, each keeping its place in the story's list (that index is what the page sends back).
+    const open = openBranches(beat, state);
+    const choices = (beat.branches || []).flatMap((br, idx) => (open.includes(br) ? [{ index: idx, label: choiceLabel(activeManifest, beat, idx) }] : []));
+    const cast = castView(state);
+    const lead = activeManifest.characters?.[0];
+    const iconImageUrl = lead ? (storySpriteAnims(activeManifest.id, lead.id, "neutral")?.imageUrl ?? resolveSprite(lead.pack, "neutral")) : null;
+    const { loc, bgUrl } = backdrop(beat.locationId);
+    const prev = arrival && arrival.turn === state.turns[state.turns.length - 1] ? arrival : null;
+    const before = prev
+      ? (() => {
+          const { loc: was, bgUrl: wasBg, bgPlaceholder } = backdrop(prev.stage.locationId);
+          const s = prev.stage;
+          return { at: prev.at, day: s.day, when: whenLabel(s), timeOfDay: s.timeOfDay, locationName: was.name, bgUrl: wasBg, bgPlaceholder, cast: castView(s) };
+        })()
+      : null;
     const ends = storyAssets?.endings?.[activeManifest.id] || [];
     const endingImageUrl =
       state.ending && ends.includes(state.ending.id) ? storyPicture(activeManifest.id, "endings", state.ending.id) : null;
@@ -572,6 +597,7 @@ export function createDemoStory({
       endingImageUrl,
       sceneImageUrl,
       sceneShots,
+      ...(before ? { before } : {}),
       turns: state.turns,
       busy: false,
       slots: listSlots(activeManifest.id),
@@ -642,10 +668,27 @@ export function createDemoStory({
     if (view) out({ type: "story-state", state: view });
   }
 
-  function enterBeat(manifest, prevState, beatId) {
+  /**
+   * Moves the game to `beatId`. A choice's `reply` (the paragraph that answers it where it was made) goes first, then the new scene's
+   * heading, as a brain's reply that moves on does in the app; `stage` is the game as it stood there, shown until the reader gets past it.
+   */
+  function enterBeat(manifest, prevState, beatId, reply = "", stage = null) {
     const beat = manifest.beats.find((b) => b.id === beatId) ?? manifest.beats[0];
     const loc = manifest.locations[beat.locationId] ?? { name: beat.locationId };
-    const turn = buildBeatTurn(manifest, beat, prevState.protagonistName, prevState);
+    let turn = buildBeatTurn(manifest, beat, prevState.protagonistName, prevState);
+    const answer = paragraphs(reply.replaceAll("{name}", prevState.protagonistName));
+    arrival = null;
+    if (answer.length) {
+      const heading = `[scene ${`${whenLabel(beat)} · ${beat.timeOfDay} · ${loc.name}`.replace(/[\[\]\n]/g, " ")}]`;
+      const shift = answer.length + 1;
+      turn = {
+        ...turn,
+        text: [...answer, heading, ...paragraphs(turn.text)].join("\n\n"),
+        // The scene's pictures keep their paragraphs; one on its last paragraph (-1) stays there.
+        ...(turn.art ? { art: turn.art.map((m) => (m.at >= 0 ? { ...m, at: m.at + shift } : m)) } : {}),
+      };
+      if (stage) arrival = { turn, at: answer.length, stage };
+    }
     const cast = beat.cast.map((m) => ({
       ...m,
       emotion: m.id === turn.speaker ? turn.emotion : m.emotion,
@@ -714,6 +757,7 @@ export function createDemoStory({
   function resumeStory(m, saved) {
     activeManifest = m;
     state = saved;
+    arrival = null;
     writeLocal(storageKey(m.id, "auto"), state);
   }
 
@@ -857,7 +901,9 @@ export function createDemoStory({
             },
           ],
         };
-        state = enterBeat(activeManifest, withChoice, branch.nextBeat);
+        // The demo's answer to the choice, written in the story (`reply`), before the scene it leads to.
+        const reply = typeof branch.reply === "string" ? branch.reply : "";
+        state = enterBeat(activeManifest, withChoice, branch.nextBeat, reply, withChoice);
         emitState();
         emitCatalog();
         return true;
