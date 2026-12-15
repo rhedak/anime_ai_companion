@@ -179,6 +179,8 @@ export function recorder(browser) {
     },
     /** Stop, and make the clip. `speed` > 1 plays it faster. */
     async stop({ speed = 1 } = {}) {
+      // A take thrown away before it began to record must not write the clip before it again, its last frame held until now.
+      if (paused && !frames.length) throw new Error("not recording");
       const end = performance.now();
       await browser.call("Page.stopScreencast");
       paused = true;
@@ -196,7 +198,9 @@ export function recorder(browser) {
       const clip = join(outDir, `${name}.mp4`);
       execFileSync(FFMPEG, ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list, "-vf", `setpts=PTS/${speed},fps=30,format=yuv420p`, "-c:v", "libx264", "-crf", "17", "-preset", "medium", "-movflags", "+faststart", clip]);
       const seconds = Number(execFileSync("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", clip]).toString());
-      return { clip, seconds, frames: frames.length };
+      const count = frames.length;
+      frames = [];
+      return { clip, seconds, frames: count };
     },
   };
 }
