@@ -138,6 +138,7 @@ describe("the demo's Story mode follows a story's own rules", () => {
       [2],
       "the scene's picture keeps its paragraph",
     );
+    assert.equal(s.turns.at(-1).speakerName, "Narrator", "the answer does not stand under the next scene's speaker");
     assert.equal(s.before.at, 1, "the old stage stays until the reader reaches the heading");
     assert.equal(s.before.when, "September 1991");
     assert.equal(s.before.locationName, "Hall");

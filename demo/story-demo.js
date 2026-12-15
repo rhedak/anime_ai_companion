@@ -683,6 +683,9 @@ export function createDemoStory({
       const shift = answer.length + 1;
       turn = {
         ...turn,
+        // One name stands over the whole entry, and it starts with the answer, which is not the new scene's speaker's line: an answer
+        // that is spoken names who says it in its own words.
+        speakerName: "Narrator",
         text: [...answer, heading, ...paragraphs(turn.text)].join("\n\n"),
         // The scene's pictures keep their paragraphs; one on its last paragraph (-1) stays there.
         ...(turn.art ? { art: turn.art.map((m) => (m.at >= 0 ? { ...m, at: m.at + shift } : m)) } : {}),
