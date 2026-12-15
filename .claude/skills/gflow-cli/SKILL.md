@@ -18,7 +18,9 @@ packs repository under `stories-art/<id>/`, never in this repository.
 - **Images spend no credits**, but use a small daily allowance of unknown size, shared by every session on the
   profile (the webcomic draws with it too). **Never generate video** from here: it spends the owner's credits.
 - **Never sign in, accept terms or run `gflow auth login` / `gflow auth accept-upload-terms`** for the owner.
-- One draw at a time, about two minutes apart: Google blocks bursts. One submit per attempt.
+- One draw at a time, **30 s apart** (owner, 15 December 2026). The bot checks seen so far came when several sessions
+  drew in parallel, seconds apart; one session drawing in turn with 30 s pauses has not been blocked. One submit per
+  attempt.
 - No names from the source work in a prompt.
 
 ## Drawing
@@ -32,7 +34,8 @@ gflow image t2i "PROMPT" --model nano3 --aspect 16:9 --count 1 --out-file storie
   by themselves.
 - The file is saved as `.jpg` whatever the name says. 4:3 is 2336x1752. About two minutes each; allow 30 minutes per
   call when the profile may be busy (below).
-- For a set, copy Year Two's `draw.py` (it skips what exists, waits for the profile, stops on a real failure) and keep
+- For a set, copy Year Two's `draw.py` (it skips what exists, waits for the profile, stops on a real failure; set its
+  `PAUSE` to 30, it still says 120) and keep
   the prompts in a JSON file next to it, so every picture can be drawn again.
 - Look at every picture at full size before using it, and note the prompt and references in `prompts.md`.
 
@@ -41,7 +44,8 @@ gflow image t2i "PROMPT" --model nano3 --aspect 16:9 --count 1 --out-file storie
   within 180s of clicking submit"), while Flow's project page says "You've reached your usage limit … You have not been
   charged". After such a timeout, stop drawing for the day (Gemini in Chrome is the other route, `make-story-art`).
   Seen on 14 December 2026 after about 30 draws on the profile in one day.
-- **Exit 10, "unusual activity" (`WafRejectionError`):** not charged. Stop and wait 30 to 60 minutes.
+- **Exit 10, "unusual activity" (`WafRejectionError`):** not charged. Stop and wait 30 to 60 minutes. Seen on
+  14 December 2026 when several sessions drew in parallel, seconds apart.
 - **Exit 23, `UiSelectorDriftError`, "the new-project button ... did not become visible"** (15 December 2026): Flow's
   home page was redesigned and the project list moved behind a Projects (grid) tab. The plain 0.117.0 and 0.118.0
   releases fail every draw without `--project` this way; nothing is drawn or spent. The installed build fixes it. If it
@@ -52,7 +56,8 @@ gflow image t2i "PROMPT" --model nano3 --aspect 16:9 --count 1 --out-file storie
 ## Several sessions on one profile
 Only one gflow command can use the profile at a time; another one fails with `ProfileLockedError` (exit 11, not
 charged). Never close or kill another session's Chrome. Put `GFLOW_CLI_LEASE_WAIT_SECONDS=1800` before the command
-(or in the script's environment) to wait for the profile instead.
+(or in the script's environment) to wait for the profile instead. That also keeps sessions from drawing seconds apart,
+which is what triggered the bot checks.
 
 ## The Chrome window jumps in front (macOS, measured 14 December 2026)
 - Draws that go through Flow's own page, such as `i2i` with two or more local `--ref` files, open a visible Chrome.
