@@ -15,6 +15,7 @@ import {
   loadSaveFile,
   loadStory,
   parseStoryOutput,
+  splitScene,
   normalizeStory,
   resolveStoryBgPath,
   resolveStoryScenePath,
@@ -635,5 +636,79 @@ describe("a scene's own picture", () => {
     assert.equal(resolveStoryScenePath("art", "../door", dir, dir), null);
     assert.equal(storyFileKind("scenes/door.webp"), "image");
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("a reply that moves on, and a line that cuts in", () => {
+  it("takes the brain's [scene] line out and keeps a heading in its place", () => {
+    const parsed = parseStoryOutput("[story choice=1]\n*Pins click.*\n\n[scene]\n*The train rattles.*");
+    assert.equal(parsed.text, "*Pins click.*\n\n*The train rattles.*");
+    assert.equal(parsed.sceneAt, 1);
+    for (const partial of ["*Pins.*\n[sce", "*Pins.*\n[scene]"]) assert.equal(parseStoryOutput(partial).text, "*Pins.*", partial);
+    const marked = splitScene(parsed.text, parsed.sceneAt, "1 September · The train");
+    assert.equal(marked.at, 1);
+    assert.equal(paragraphs(marked.text)[1], "[scene 1 September · The train]");
+    assert.equal(splitScene("A.\nB.\nC.", undefined, "Later").at, 2, "with no mark, before the last paragraph");
+    assert.equal(splitScene("Only.", undefined, "Later").at, 0);
+  });
+
+  it("holds the old stage for the page until the new scene's heading, and does not move for a line that cut in", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "anaico-story-cutin-"));
+    const asked: string[] = [];
+    let reply = "*A station.*";
+    try {
+      const svc = createStoryService({
+        bundledStoriesDir: BUNDLED_STORIES,
+        userStoriesDir: path.join(tmp, "stories"),
+        savesDir: path.join(tmp, "saves"),
+        bundledPacksDir: BUNDLED_PACKS,
+        userPacksDir: path.join(tmp, "frames"),
+        isBasicMode: () => false,
+        broadcast: () => {},
+        createProvider: (): Provider => ({
+          name: "fake",
+          canUseTools: false,
+          busy: false,
+          sessionId: null,
+          configure() {},
+          send(text, on) {
+            asked.push(text);
+            on({ type: "delta", text: reply });
+            on({ type: "done" });
+          },
+          interrupt: () => false,
+          respondPermission() {},
+          reset() {},
+          close() {},
+        }),
+      });
+      try {
+        assert.equal(svc.startNew("university-town", "Kaito").ok, true);
+        const first = svc.getClientState()!;
+
+        reply = "[story beat=day1_campus]\n*You nod.*\n[scene]\n*The campus.*";
+        assert.equal(svc.send("a question", true).ok, true);
+        const stayed = svc.getClientState()!;
+        assert.equal(stayed.beatId, "day1_station", "a line that cut in is not a choice made");
+        assert.equal(stayed.before, undefined);
+        assert.match(asked.at(-1)!, /cut in before this scene had finished/);
+        assert.doesNotMatch(asked.at(-1)!, /Open choices from this beat/);
+        assert.doesNotMatch(stayed.turns.at(-1)!.text, /\[scene/);
+
+        assert.equal(svc.send("let's go to the campus").ok, true);
+        const moved = svc.getClientState()!;
+        assert.equal(moved.beatId, "day1_campus");
+        assert.match(asked.at(-1)!, /Open choices from this beat/);
+        assert.deepEqual(paragraphs(moved.turns.at(-1)!.text).map((l) => l.startsWith("[scene ")), [false, true, false]);
+        assert.equal(moved.before!.at, 1);
+        assert.equal(moved.before!.locationName, first.locationName);
+        assert.equal(moved.before!.bgUrl, first.bgUrl);
+        assert.notEqual(moved.locationName, first.locationName);
+      } finally {
+        svc.close();
+      }
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

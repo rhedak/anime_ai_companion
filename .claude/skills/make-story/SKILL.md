@@ -20,7 +20,7 @@ The format and the engine are documented: `site/pages/story-mode.md` ("Your own 
 
 1. Agree an outline first, as a table of beats, choices and endings, and keep it in `stories-art/<id>/outline.md`
    with the open decisions marked. One book or year at a time; a small main path that works, more choices later.
-2. Write `story.json`. To play in the demo without a brain every beat needs a `script` and every choice a `label`.
+2. Write `story.json`. To play in the demo without a brain every beat needs a `script` and every choice a `label`, and should have a `reply`: one paragraph that answers the choice before the next scene (what the player does, and how the others take it), or the demo jumps on as if the choice was not heard. Keep a reply to what that choice does; what follows belongs to the next scene's script.
    Use `variants` when a past choice changes the whole scene, and `also` for a line or two added by it (`"before": true`
    puts it first). Say what the brain should remember in the beat's `direction`: the app ignores `script`. The brain gets a beat's
    `direction` in the reply that opens the scene and again in the reply that answers the player there, so write both
@@ -30,6 +30,10 @@ The format and the engine are documented: `site/pages/story-mode.md` ("Your own 
    give something away. Set the beat's `"art"` too: the full app shows it on the last paragraph of the scene the brain
    writes. Draw the moment before the choice, and give the routes where it would be wrong their own (`art.variants`, an
    empty `id` for none); a person who may not be there is the usual reason. `make-story-art` has the sources.
+   A later year or sequel sets `carryOver` (`site/pages/story-mode.md`, "A story that continues another"): which endings
+   carry, a prefix for the earlier flags (`y1_`), whose numbers come over, a `fresh` start (the book's path) and `recap`
+   lines for the brain. Test the carried flags in `requires` and `also` like the story's own, and play it both fresh and
+   from each ending the earlier story allows.
 4. Check every path:
 
    ```bash
@@ -37,13 +41,18 @@ The format and the engine are documented: `site/pages/story-mode.md` ("Your own 
    node .claude/skills/make-story/scripts/walk-demo.mjs <story-folder>/story.json   # the way the demo plays it
    ```
 
-   Both end with `no problems` and should reach every ending.
+   Both end with `no problems` and should reach every ending. For a story with `carryOver`, `walk-demo.mjs` also starts from
+   every end state of the earlier story that carries over (it looks for that story's folder next to this one, or takes its
+   `story.json` as a second argument), so lines that test the earlier flags or need carried trust count as shown.
 
 ## Try it
 
 ```bash
 node .claude/skills/make-story/scripts/try-story.mjs ../anime_ai_companion-packs/stories-src/<id> --out <scratch>/try
 ```
+
+Give several story folders to stage them together, for example a sequel and the story it continues: play the first to an
+ending, then open the sequel and start it from that game.
 
 It stages the demo with the unpublished story as a download and prints how to serve it; `?story=<id>` opens the story
 directly. Run it again after a change and reload. To view it with the built-in browser, add a temporary static-server

@@ -75,6 +75,8 @@ let bindHost = lan ? "0.0.0.0" : host;
 const lanTokenPath = join(dataDir, "lan-token");
 /** Exists once the tour (`welcomeText`) was shown on this computer: it comes once, then only by `/welcome`. */
 const welcomedPath = join(dataDir, "welcomed");
+/** Set as the tour goes out, because the file is written afterwards and a second page can connect in between. */
+let welcomed = existsSync(welcomedPath);
 let lanToken = lan ? await loadToken(lanTokenPath) : "";
 /** `/phone` asked whether to turn phone access on, and the answer is still due. Only that question can be answered with yes. */
 let lanAsked = false;
@@ -2090,7 +2092,8 @@ wss.on("connection", (ws) => {
   void skills.maybeNotice((text) => ws.send(JSON.stringify({ type: "notice", text })));
   ws.send(JSON.stringify({ type: "history", items: transcript.snapshot() }));
   // After the history, which the page draws over everything shown before it.
-  if (!remote && process.env.COMPANION_NO_WELCOME !== "1" && !existsSync(welcomedPath)) {
+  if (!remote && process.env.COMPANION_NO_WELCOME !== "1" && !welcomed) {
+    welcomed = true;
     ws.send(JSON.stringify({ type: "notice", text: welcome() }));
     void mkdir(dataDir, { recursive: true }).then(() => writeFile(welcomedPath, "1\n")).catch(() => {});
   }
@@ -2218,14 +2221,18 @@ wss.on("connection", (ws) => {
         if (listed.ok && ws.readyState === ws.OPEN) ws.send(JSON.stringify({ type: "story-remote", stories: listed.stories }));
       }
     } else if (msg.type === "story-start" && typeof msg.storyId === "string") {
-      const res = story.startNew(msg.storyId, typeof msg.protagonistName === "string" ? msg.protagonistName : undefined);
+      const res = story.startNew(
+        msg.storyId,
+        typeof msg.protagonistName === "string" ? msg.protagonistName : undefined,
+        typeof msg.carry === "string" ? msg.carry : undefined,
+      );
       if (!res.ok) ws.send(JSON.stringify({ type: "story-error", message: res.error }));
     } else if (msg.type === "story-resume" && typeof msg.storyId === "string") {
       const slot = typeof msg.slot === "string" && msg.slot ? msg.slot : "auto";
       const res = story.resume(msg.storyId, slot);
       if (!res.ok) ws.send(JSON.stringify({ type: "story-error", message: res.error }));
     } else if (msg.type === "story-send" && typeof msg.text === "string") {
-      const res = story.send(msg.text);
+      const res = story.send(msg.text, msg.cutIn === true);
       if (!res.ok) ws.send(JSON.stringify({ type: "story-error", message: res.error }));
     } else if (msg.type === "story-stop") {
       story.stop();

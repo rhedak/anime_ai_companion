@@ -1,6 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
-import { conditionHolds as sharedConditionHolds, openBranches as sharedOpenBranches, whenLabel as sharedWhenLabel } from "../public/story-rules.js";
+import {
+  canCarry,
+  carriedStart,
+  carryOverOf,
+  conditionHolds as sharedConditionHolds,
+  openBranches as sharedOpenBranches,
+  whenLabel as sharedWhenLabel,
+  type StoryCarried,
+  type StoryCarryOver,
+} from "../public/story-rules.js";
+
+export type { StoryCarried, StoryCarryOver };
 
 export type StorySlot = "left" | "center" | "right";
 export type StoryEmotion = "neutral" | "happy" | "shy" | "surprised" | "sad" | "angry" | "thinking";
@@ -49,6 +60,8 @@ export interface StoryBranch {
   requires?: StoryCondition;
   /** The button text when the story is played without a brain (the browser demo). */
   label?: string;
+  /** Played without a brain: the paragraph that answers the choice where it was made, before the next scene. A brain writes its own. */
+  reply?: string;
 }
 
 /**
@@ -131,6 +144,8 @@ export interface StoryManifest {
   flags: string[];
   anytimeEndings: StoryAnytimeEnding[];
   beats: StoryBeat[];
+  /** The story this one continues, and how a new game starts from a finished save of it (`carryOverOf` in `public/story-rules.js`). */
+  carryOver: StoryCarryOver | null;
 }
 
 export interface StoryTurnEntry {
@@ -168,6 +183,8 @@ export interface StorySaveState {
   divergenceScore: number;
   suggestWorkMode: boolean;
   ending: { id: string; title: string } | null;
+  /** For a story that continues another: what this game started from. */
+  carried?: StoryCarried;
   turns: StoryTurnEntry[];
   updatedAt: number;
 }
@@ -199,6 +216,18 @@ export interface StoryCatalogItem {
   autoSaveSummary: StorySaveSlotSummary | null;
   slots: StorySaveSlotSummary[];
   coverBg: string | null;
+  /** For a story that continues another: the question a new game asks, fresh or from one of these finished saves. */
+  carryOver?: { fromTitle: string; freshLabel: string; freshEnding: string; freshAffection: Record<string, number>; saves: StoryCarrySave[] };
+}
+
+/** A finished save of the earlier story that a new game of the continuing one may start from. */
+export interface StoryCarrySave {
+  /** Its file in the earlier story's saves: `auto`, a slot, or `finished-<ending>`. */
+  key: string;
+  protagonistName: string;
+  ending: { id: string; title: string };
+  affection: Record<string, number>;
+  updatedAt: number;
 }
 
 export interface StoryTagUpdate {
@@ -364,6 +393,7 @@ export function normalizeStory(raw: unknown, id: string): StoryManifest | null {
           setFlags: Array.isArray(br.setFlags) ? flagList(br.setFlags) : undefined,
           requires: normalizeCondition(br.requires),
           label: str(br.label).trim() || undefined,
+          reply: str(br.reply).trim() || undefined,
         })),
       script: normalizeScript(b.script),
       art: normalizeArt(b.art),
@@ -407,6 +437,7 @@ export function normalizeStory(raw: unknown, id: string): StoryManifest | null {
     flags: flagList(raw.flags),
     anytimeEndings,
     beats,
+    carryOver: carryOverOf({ id, carryOver: raw.carryOver }),
   };
 }
 
@@ -534,10 +565,77 @@ export function listStories(bundledDir: string, userDir: string, savesDir: strin
         autoSaveSummary: auto ? summarizeSave("auto", "Auto-save", auto) : null,
         slots,
         coverBg: hasCover && startBg ? `/story-bg/${encodeURIComponent(manifest.id)}/${encodeURIComponent(startBg)}` : null,
+        ...(manifest.carryOver
+          ? {
+              carryOver: {
+                fromTitle: carryFromTitle(manifest.carryOver, bundledDir, userDir),
+                freshLabel: manifest.carryOver.fresh.label,
+                freshEnding: manifest.carryOver.fresh.endingTitle || manifest.carryOver.fresh.ending,
+                freshAffection: { ...manifest.carryOver.fresh.affection },
+                saves: carrySaves(savesDir, manifest.carryOver),
+              },
+            }
+          : {}),
       });
     }
   }
   return items;
+}
+
+/** What the earlier story is called: its own title when it is here, else what the continuing story calls it, else its id. */
+export function carryFromTitle(carry: StoryCarryOver, bundledDir: string, userDir: string): string {
+  return loadStory(carry.from, bundledDir, userDir)?.manifest.title ?? (carry.title || carry.from);
+}
+
+/**
+ * The saves of the earlier story that a new game may start from, newest first: the auto-save, the slots and the copy kept of each ending
+ * reached (`finished-<ending>`), one of each, and only those at an ending the story takes.
+ */
+export function carrySaves(savesDir: string, carry: StoryCarryOver): StoryCarrySave[] {
+  const dir = path.join(savesDir, carry.from);
+  let files: string[] = [];
+  try {
+    files = fs.readdirSync(dir).filter((f) => f.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const out: StoryCarrySave[] = [];
+  const seen = new Set<string>();
+  for (const file of files) {
+    const key = file.slice(0, -5);
+    const data = loadSaveFile(savesDir, carry.from, key);
+    if (!data || !canCarry(carry, data) || !data.ending) continue;
+    const same = `${data.ending.id}:${data.updatedAt}`;
+    if (seen.has(same)) continue;
+    seen.add(same);
+    out.push({ key, protagonistName: data.protagonistName, ending: data.ending, affection: { ...data.affection }, updatedAt: data.updatedAt });
+  }
+  // The kept copy of an ending wins over a slot with the same game in it, so the list names the ending's own file.
+  out.sort((a, b) => b.updatedAt - a.updatedAt || Number(b.key.startsWith("finished-")) - Number(a.key.startsWith("finished-")));
+  return out;
+}
+
+/**
+ * A new game of a story that continues another: fresh (`from` "fresh" or nothing), or from the earlier story's save `from`. Null when that
+ * save is not one it can start from.
+ */
+export function createCarriedStoryState(
+  manifest: StoryManifest,
+  savesDir: string,
+  fromTitle: string,
+  from: string | undefined,
+  protagonistName?: string,
+): StorySaveState | null {
+  const state = createInitialStoryState(manifest, protagonistName);
+  const carry = manifest.carryOver;
+  if (!carry) return state;
+  let saved: StorySaveState | null = null;
+  if (from && from !== "fresh") {
+    saved = loadSaveFile(savesDir, carry.from, from);
+    if (!saved || !canCarry(carry, saved)) return null;
+  }
+  const start = carriedStart(carry, manifest.characters.map((c) => c.id), saved, fromTitle);
+  return { ...state, flags: start.flags, affection: start.affection, carried: start.carried };
 }
 
 export function createInitialStoryState(manifest: StoryManifest, protagonistName?: string): StorySaveState {
@@ -575,7 +673,10 @@ export function createInitialStoryState(manifest: StoryManifest, protagonistName
 }
 
 /** Strips `[story ...]` tags (and any trailing incomplete one, down to its `[`, while streaming) and extracts the last tag update. */
-export function parseStoryOutput(raw: string): { text: string; update: StoryTagUpdate } {
+/** The line the brain puts where a new scene starts, and the heading the story keeps in its place. */
+const SCENE_LINE = /^[ \t]*\[scene\b[^\]\n]*\][ \t]*$/i;
+
+export function parseStoryOutput(raw: string): { text: string; update: StoryTagUpdate; sceneAt?: number } {
   const update: StoryTagUpdate = { affection: {}, flags: [], improv: false, diverge: false };
   const stripped = raw
     .replace(/\[story\s+([^\]]+)\]/gi, (_full, body: string) => {
@@ -618,10 +719,34 @@ export function parseStoryOutput(raw: string): { text: string; update: StoryTagU
       return "";
     })
     .replace(/\[(?:s(?:t(?:o(?:r(?:y(?:\s[^\]]*)?)?)?)?)?)?$/i, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+    .replace(/\[sc(?:e(?:n(?:e[^\]\n]*)?)?)?$/i, "");
 
-  return { text: stripped, update };
+  // Where the new scene starts, counted in paragraphs (lines with something on them) as the page counts them.
+  let sceneAt: number | undefined;
+  let count = 0;
+  const lines: string[] = [];
+  for (const line of stripped.split("\n")) {
+    if (SCENE_LINE.test(line)) {
+      sceneAt ??= count;
+      continue;
+    }
+    if (line.trim()) count++;
+    lines.push(line);
+  }
+  const text = lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+
+  return { text, update, ...(sceneAt === undefined ? {} : { sceneAt }) };
+}
+
+/**
+ * Puts the new scene's heading into a reply that moves on, where the brain marked it. With no mark it goes before the last
+ * paragraph: late is better than a picture of a place the text has not reached.
+ */
+export function splitScene(text: string, sceneAt: number | undefined, heading: string): { text: string; at: number } {
+  const parts = text.split("\n").filter((line) => line.trim());
+  const at = Math.max(0, Math.min(sceneAt ?? parts.length - 1, parts.length - 1));
+  parts.splice(at, 0, `[scene ${heading.replace(/[\[\]\n]/g, " ")}]`);
+  return { text: parts.join("\n\n"), at };
 }
 
 export function applyStoryUpdate(manifest: StoryManifest, prev: StorySaveState, update: StoryTagUpdate): StorySaveState {
@@ -767,6 +892,19 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
     .map((b) => `  - \`${b.id}\` (${whenLabel(b)} · ${b.timeOfDay} · ${manifest.locations[b.locationId]?.name ?? b.locationId}): ${b.summary}`)
     .join("\n");
   const rules = manifest.rules.length ? [``, `## Rules of this story`, ...manifest.rules.map((r) => `- ${r}`)] : [];
+  const carried = state.carried;
+  const before = carried
+    ? [
+        ``,
+        `## Before this story`,
+        `This story continues "${carried.fromTitle}". ${
+          carried.fresh
+            ? `The player started fresh${carried.ending ? `: take it that it ended as "${carried.ending.title}"` : ""}.`
+            : `The player's own game of it ended as "${carried.ending?.title ?? "finished"}"; its ${manifest.affectionLabel.toLowerCase()} and flags carry over (the turn context shows them).`
+        }`,
+        ...carried.recap.map((r) => `- ${r}`),
+      ]
+    : [];
   const medium = manifest.medium.replace(/^(an?|the)\s+/i, "");
 
   return [
@@ -783,6 +921,7 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
     `Scenario beats (valid beat IDs; a beat is only reached through a choice the turn context lists as open):`,
     beatList,
     ...rules,
+    ...before,
     ``,
     `## Writing Craft & Anti-AI-Tells Rules`,
     `- Keep each reply crisp and screen-friendly like a real visual novel: 1–2 short sensory narration lines (wrapped in *asterisks*) and 1–3 spoken lines with clear speaker attribution when two characters share the scene.`,
@@ -795,7 +934,8 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
     `Begin every single reply with ONE hidden tag on its own first line, before any prose (never mention the tag in prose). Decide what the player's action does, write that in the tag, then write the scene that follows from it:`,
     `[story choice=<n> beat=<beatId> speaker=<${speakers}> emotion=<neutral|happy|shy|surprised|sad|angry|thinking> ${affectionKeys}flag=<optional_flag> improv=<true|false>${manifest.workModeHandoff ? " diverge=<true|false>" : ""}]`,
     `- Only include keys that apply (e.g. \`${exampleTag}\`).`,
-    `- If the player's free-text input maps to one of the open choices the turn context lists, write its number as \`choice=<n>\` and its \`beat=<nextBeat>\`; the story applies that choice's ${manifest.affectionLabel.toLowerCase()} and flags itself. A beat that is not an open choice is not reached, whatever the tag says. When advancing to a new beat, answer what the player did and then, in the same reply, write the new scene from its direction (the turn context gives it) as far as that direction says to go, so the stage sprites and location header match the text on screen.`,
+    `- Move on only when what the player says or does carries out an open choice, all of what it describes. A question, a remark or small talk belongs to the scene you are in: answer it there and stop, with no \`choice\` and no new \`beat\`, even when it touches what a choice is about. When in doubt, stay: the player can always say more.`,
+    `- When it does carry one out, write its number as \`choice=<n>\` and its \`beat=<nextBeat>\`; the story applies that choice's ${manifest.affectionLabel.toLowerCase()} and flags itself. A beat that is not an open choice is not reached, whatever the tag says. When advancing to a new beat, first answer what the player did in the scene as it is, then put \`[scene]\` on a line of its own, then in the same reply write the new scene from its direction (the turn context gives it) as far as that direction says to go. The picture on screen changes at that line.`,
     `- If the player goes off-script, improvise in character for up to ${manifest.maxImprovTurns} turns with \`improv=true\` (keeping the current beat ID, or setting \`bg=none\` if they go somewhere unmapped), then steer naturally back to the next time-of-day anchor.`,
     manifest.workModeHandoff
       ? `- If the player persistently rejects the main scenario or pushes far off-rail, set \`diverge=true\` and gently mention in a brief out-of-character closing note that they can switch to **Work mode** to design their own custom scenario in \`data/stories/\`.`
@@ -804,13 +944,13 @@ export function buildStorySystemPrompt(manifest: StoryManifest, state: StorySave
   ].join("\n");
 }
 
-export function buildStoryTurnContext(manifest: StoryManifest, state: StorySaveState, isOpening: boolean): string {
+export function buildStoryTurnContext(manifest: StoryManifest, state: StorySaveState, isOpening: boolean, cutIn = false): string {
   const beat = manifest.beats.find((b) => b.id === state.beatId) ?? manifest.beats[0];
   const open = openBranches(beat, state);
   const branches = beat.ending
     ? `  (Ending beat — bring the scene to a close that fits it and include ending=${beat.ending.id})`
     : open.length
-      ? open.map((br, i) => `  - choice=${i + 1}: if the player's action matches "${br.intent}" -> beat=${br.nextBeat}`).join("\n")
+      ? open.map((br, i) => `  - choice=${i + 1}: only if the player does this: "${br.intent}" -> beat=${br.nextBeat}`).join("\n")
       : "  (No choice is open: improvise in this beat.)";
   const anytime = openAnytimeEndings(manifest, beat, state);
   const anytimeLines = anytime.length
@@ -848,10 +988,12 @@ export function buildStoryTurnContext(manifest: StoryManifest, state: StorySaveS
     `Current Beat: ${beat.id} (${whenLabel(beat)} · ${beat.timeOfDay} · ${state.locationName})`,
     isOpening ? `Scene Direction: ${beat.direction}` : `Direction of this scene (it is already on screen; do not write it again): ${beat.direction}`,
     `${manifest.affectionLabel}: ${affLine} | Flags: ${flagsLine} | Improv turns on this beat: ${state.improvTurns}/${manifest.maxImprovTurns}${manifest.workModeHandoff ? ` | Divergence: ${state.divergenceScore}/${manifest.divergenceThreshold}` : ""}`,
-    `Open choices from this beat:`,
-    branches,
-    ...anytimeLines,
-    ...nextLines,
+    // A line typed before the scene had finished: it is answered, and the story stays where it is.
+    ...(cutIn
+      ? [
+          `${state.protagonistName} cut in before this scene had finished. React to what they just said or did, improvising in this scene, then steer back to the moment it was leading to and stop there. No choice is open in this reply: no choice=, no beat=, no [scene].`,
+        ]
+      : [`Open choices from this beat:`, branches, ...anytimeLines, ...nextLines]),
     isOpening ? `Begin the story now at "${beat.id}" with a vivid, grounded opening scene and wait for ${state.protagonistName}'s response.` : "",
     recent,
     // Last, because it is the line a small model still has in mind when it starts writing.
@@ -919,7 +1061,8 @@ export function listSaveSlots(savesDir: string, storyId: string): StorySaveSlotS
   for (const file of fs.readdirSync(dir)) {
     if (!file.endsWith(".json")) continue;
     const slot = file.slice(0, -5);
-    if (slot === "auto" || !isStoryId(slot)) continue;
+    // The copy kept of each ending reached is for a story that continues this one, not a slot.
+    if (slot === "auto" || slot.startsWith("finished-") || !isStoryId(slot)) continue;
     const data = loadSaveFile(savesDir, storyId, slot);
     if (!data) continue;
     out.push(summarizeSave(slot, slot.replace(/^slot-/, "Slot "), data));

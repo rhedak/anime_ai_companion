@@ -4,7 +4,7 @@
  * handcrafted beat prose + clickable choices, and persists saves in localStorage.
  */
 
-import { beatArt, beatScript, justArrived, openBranches, whenLabel, takePictures } from "../public/story-rules.js";
+import { beatArt, beatScript, canCarry, carriedStart, carryOverOf, justArrived, openBranches, paragraphs, whenLabel, takePictures } from "../public/story-rules.js";
 import { PACKS_SITE } from "./remote-packs.js";
 
 const DOWNLOAD_URL = "https://rhedak.github.io/anime_ai_companion/download.html";
@@ -278,6 +278,12 @@ export function createDemoStory({
   let loaded = null;
   let activeManifest = null;
   let state = null;
+  /**
+   * The stage before the newest scene, when a choice's `reply` answered it there first: the page shows it until its reader reaches the
+   * new scene's heading (paragraph `at`). Only for that turn, and not saved, as in the app.
+   * @type {{ turn: object; at: number; stage: any } | null}
+   */
+  let arrival = null;
   /** The bundled stories' ids: a downloaded story never replaces one. */
   let bundledIds = new Set();
   /** Downloaded stories' picture addresses, by story id. */
@@ -400,6 +406,37 @@ export function createDemoStory({
     return slots;
   }
 
+  /** What the story a continuing one starts from is called: its title when it is here, else what the continuing one calls it. */
+  function carryTitle(carry) {
+    return manifests.find((x) => x.id === carry.from)?.title ?? (carry.title || carry.from);
+  }
+
+  /**
+   * The finished games of the story a continuing one starts from, kept in this browser, newest first: the auto-save, the slots and the copy
+   * kept of each ending reached, one of each.
+   */
+  function carrySaves(carry) {
+    const keys = ["auto", "slot-1", "slot-2", "slot-3"];
+    const base = storageKey(carry.from, "");
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const slot = localStorage.key(i)?.slice(base.length) ?? "";
+        if (localStorage.key(i)?.startsWith(base) && slot.startsWith("finished-") && STORY_ID.test(slot)) keys.push(slot);
+      }
+    } catch {}
+    const seen = new Set();
+    const out = [];
+    for (const key of keys) {
+      const saved = readLocal(storageKey(carry.from, key));
+      if (!canCarry(carry, saved)) continue;
+      const same = `${saved.ending.id}:${saved.updatedAt}`;
+      if (seen.has(same)) continue;
+      seen.add(same);
+      out.push({ key, protagonistName: saved.protagonistName, ending: saved.ending, affection: { ...saved.affection }, updatedAt: saved.updatedAt ?? 0 });
+    }
+    return out.sort((a, b) => b.updatedAt - a.updatedAt || Number(b.key.startsWith("finished-")) - Number(a.key.startsWith("finished-")));
+  }
+
   function resolveSprite(packName, emotion) {
     const info = packs[packName];
     if (!info) return null;
@@ -466,14 +503,9 @@ export function createDemoStory({
     };
   }
 
-  function toClientState() {
-    if (!activeManifest || !state) return null;
-    const beat = activeManifest.beats.find((b) => b.id === state.beatId) ?? activeManifest.beats[0];
-    const loc = activeManifest.locations[beat.locationId] ?? { name: beat.locationId };
-    // Only the choices whose condition holds, each keeping its place in the story's list (that index is what the page sends back).
-    const open = openBranches(beat, state);
-    const choices = (beat.branches || []).flatMap((br, idx) => (open.includes(br) ? [{ index: idx, label: choiceLabel(activeManifest, beat, idx) }] : []));
-    const cast = (state.cast || []).map((m) => {
+  /** Who stands on the stage of a game `s`, with their pictures. */
+  function castView(s) {
+    return (s.cast || []).map((m) => {
       const char = activeManifest.characters.find((c) => c.id === m.id);
       const anim =
         (m.look ? storySpriteAnims(activeManifest.id, m.look, m.emotion) : null) ??
@@ -484,14 +516,38 @@ export function createDemoStory({
         name: char?.name ?? m.id,
         slot: m.slot,
         emotion: m.emotion,
-        speaking: state.speaker === m.id,
+        speaking: s.speaker === m.id,
         ...anim,
       };
     });
-    const lead = activeManifest.characters?.[0];
-    const iconImageUrl = lead ? (storySpriteAnims(activeManifest.id, lead.id, "neutral")?.imageUrl ?? resolveSprite(lead.pack, "neutral")) : null;
+  }
+
+  /** The background of a place: its picture, else its placeholder gradient. */
+  function backdrop(locationId) {
+    const loc = activeManifest.locations[locationId] ?? { name: locationId };
     const bgs = storyAssets?.backgrounds?.[activeManifest.id] || [];
     const bgUrl = loc.bg && bgs.includes(loc.bg) ? storyPicture(activeManifest.id, "backgrounds", loc.bg) : null;
+    return { loc, bgUrl, bgPlaceholder: bgUrl ? null : (loc.placeholderGradient ?? null) };
+  }
+
+  function toClientState() {
+    if (!activeManifest || !state) return null;
+    const beat = activeManifest.beats.find((b) => b.id === state.beatId) ?? activeManifest.beats[0];
+    // Only the choices whose condition holds, each keeping its place in the story's list (that index is what the page sends back).
+    const open = openBranches(beat, state);
+    const choices = (beat.branches || []).flatMap((br, idx) => (open.includes(br) ? [{ index: idx, label: choiceLabel(activeManifest, beat, idx) }] : []));
+    const cast = castView(state);
+    const lead = activeManifest.characters?.[0];
+    const iconImageUrl = lead ? (storySpriteAnims(activeManifest.id, lead.id, "neutral")?.imageUrl ?? resolveSprite(lead.pack, "neutral")) : null;
+    const { loc, bgUrl } = backdrop(beat.locationId);
+    const prev = arrival && arrival.turn === state.turns[state.turns.length - 1] ? arrival : null;
+    const before = prev
+      ? (() => {
+          const { loc: was, bgUrl: wasBg, bgPlaceholder } = backdrop(prev.stage.locationId);
+          const s = prev.stage;
+          return { at: prev.at, day: s.day, when: whenLabel(s), timeOfDay: s.timeOfDay, locationName: was.name, bgUrl: wasBg, bgPlaceholder, cast: castView(s) };
+        })()
+      : null;
     const ends = storyAssets?.endings?.[activeManifest.id] || [];
     const endingImageUrl =
       state.ending && ends.includes(state.ending.id) ? storyPicture(activeManifest.id, "endings", state.ending.id) : null;
@@ -541,6 +597,7 @@ export function createDemoStory({
       endingImageUrl,
       sceneImageUrl,
       sceneShots,
+      ...(before ? { before } : {}),
       turns: state.turns,
       busy: false,
       slots: listSlots(activeManifest.id),
@@ -582,8 +639,24 @@ export function createDemoStory({
           : null,
         slots: listSlots(m.id),
         coverBg: null,
+        ...carryItem(m),
       };
     });
+  }
+
+  /** The question a new game of a continuing story asks, as the catalog gives it. */
+  function carryItem(m) {
+    const carry = carryOverOf(m);
+    if (!carry) return {};
+    return {
+      carryOver: {
+        fromTitle: carryTitle(carry),
+        freshLabel: carry.fresh.label,
+        freshEnding: carry.fresh.endingTitle || carry.fresh.ending,
+        freshAffection: { ...carry.fresh.affection },
+        saves: carrySaves(carry),
+      },
+    };
   }
 
   function emitCatalog() {
@@ -595,10 +668,27 @@ export function createDemoStory({
     if (view) out({ type: "story-state", state: view });
   }
 
-  function enterBeat(manifest, prevState, beatId) {
+  /**
+   * Moves the game to `beatId`. A choice's `reply` (the paragraph that answers it where it was made) goes first, then the new scene's
+   * heading, as a brain's reply that moves on does in the app; `stage` is the game as it stood there, shown until the reader gets past it.
+   */
+  function enterBeat(manifest, prevState, beatId, reply = "", stage = null) {
     const beat = manifest.beats.find((b) => b.id === beatId) ?? manifest.beats[0];
     const loc = manifest.locations[beat.locationId] ?? { name: beat.locationId };
-    const turn = buildBeatTurn(manifest, beat, prevState.protagonistName, prevState);
+    let turn = buildBeatTurn(manifest, beat, prevState.protagonistName, prevState);
+    const answer = paragraphs(reply.replaceAll("{name}", prevState.protagonistName));
+    arrival = null;
+    if (answer.length) {
+      const heading = `[scene ${`${whenLabel(beat)} · ${beat.timeOfDay} · ${loc.name}`.replace(/[\[\]\n]/g, " ")}]`;
+      const shift = answer.length + 1;
+      turn = {
+        ...turn,
+        text: [...answer, heading, ...paragraphs(turn.text)].join("\n\n"),
+        // The scene's pictures keep their paragraphs; one on its last paragraph (-1) stays there.
+        ...(turn.art ? { art: turn.art.map((m) => (m.at >= 0 ? { ...m, at: m.at + shift } : m)) } : {}),
+      };
+      if (stage) arrival = { turn, at: answer.length, stage };
+    }
     const cast = beat.cast.map((m) => ({
       ...m,
       emotion: m.id === turn.speaker ? turn.emotion : m.emotion,
@@ -620,11 +710,24 @@ export function createDemoStory({
       updatedAt: Date.now(),
     };
     writeLocal(storageKey(manifest.id, "auto"), next);
+    // A copy of the game at each ending reached, which a new game does not overwrite: a story that continues this one starts from it.
+    if (next.ending && !prevState.ending && STORY_ID.test(`finished-${next.ending.id}`)) writeLocal(storageKey(manifest.id, `finished-${next.ending.id}`), next);
     return next;
   }
 
-  /** A new game of a story, from its first beat. */
-  function startStory(m, name) {
+  /**
+   * A new game of a story, from its first beat. A story that continues another starts fresh, or from the earlier story's save `carry`;
+   * false when that save cannot start it.
+   */
+  function startStory(m, name, carry) {
+    const from = carryOverOf(m);
+    let start = null;
+    if (from) {
+      const saved = typeof carry === "string" && carry !== "fresh" && STORY_ID.test(carry) ? readLocal(storageKey(from.from, carry)) : null;
+      if (saved && !canCarry(from, saved)) return false;
+      if (carry && carry !== "fresh" && !saved) return false;
+      start = carriedStart(from, m.characters.map((c) => c.id), saved, carryTitle(from));
+    }
     activeManifest = m;
     const affection = {};
     for (const c of m.characters) affection[c.id] = 0;
@@ -640,18 +743,21 @@ export function createDemoStory({
       speaker: "narrator",
       speakerName: "Narrator",
       emotion: "neutral",
-      affection,
-      flags: [],
+      affection: start ? start.affection : affection,
+      flags: start ? start.flags : [],
+      ...(start ? { carried: start.carried } : {}),
       ending: null,
       turns: [],
       updatedAt: Date.now(),
     };
     state = enterBeat(m, base, m.startBeat);
+    return true;
   }
 
   function resumeStory(m, saved) {
     activeManifest = m;
     state = saved;
+    arrival = null;
     writeLocal(storageKey(m.id, "auto"), state);
   }
 
@@ -680,8 +786,13 @@ export function createDemoStory({
     const m = manifests.find((x) => x.id === id);
     if (!m) return problem || `There is no story called "${id}" for this link to open.`;
     const saved = readLocal(storageKey(id, "auto"));
+    const carry = carryOverOf(m);
     if (saved && !saved.ending) resumeStory(m, saved);
-    else startStory(m);
+    else if (carry && carrySaves(carry).length) {
+      // A finished game of the story it continues is here: the visitor chooses, on the story's card, whether to carry it over.
+      out({ type: "story-catalog", stories: getCatalog(), ask: id });
+      return null;
+    } else startStory(m);
     out({ type: "story-state", state: toClientState(), open: true });
     emitCatalog();
     return null;
@@ -729,7 +840,10 @@ export function createDemoStory({
           out({ type: "story-error", message: `Story "${msg.storyId}" is not available in the demo.` });
           return true;
         }
-        startStory(m, msg.protagonistName);
+        if (!startStory(m, msg.protagonistName, msg.carry)) {
+          out({ type: "story-error", message: "That saved game cannot start this story: it was not found, or it did not reach an ending this story continues from." });
+          return true;
+        }
         emitState();
         emitCatalog();
         return true;
@@ -787,7 +901,9 @@ export function createDemoStory({
             },
           ],
         };
-        state = enterBeat(activeManifest, withChoice, branch.nextBeat);
+        // The demo's answer to the choice, written in the story (`reply`), before the scene it leads to.
+        const reply = typeof branch.reply === "string" ? branch.reply : "";
+        state = enterBeat(activeManifest, withChoice, branch.nextBeat, reply, withChoice);
         emitState();
         emitCatalog();
         return true;

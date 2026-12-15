@@ -25,8 +25,16 @@ function renderVnText(container, raw) {
   container.replaceChildren();
   const lines = String(raw || "").split("\n");
   for (let i = 0; i < lines.length; i++) {
-    const p = document.createElement("p");
     const line = lines[i];
+    // A new scene's heading, which may still be typing out.
+    if (line.startsWith("[") && "[scene ".startsWith(line.slice(0, 7))) {
+      const heading = document.createElement("div");
+      heading.className = "story-scene-divider story-scene-inline";
+      heading.textContent = line.slice(7).replace(/\]$/, "");
+      container.appendChild(heading);
+      continue;
+    }
+    const p = document.createElement("p");
     const parts = line.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
     for (const part of parts) {
       if (!part) continue;
@@ -52,6 +60,8 @@ function renderVnText(container, raw) {
  *   onExit: (target: "chat" | "work") => void;
  *   voice?: () => ReturnType<typeof import("./speech.js").createVoice>;
  *   page?: (title: string | null) => void;
+ *   brain?: () => { value: string; options: { value: string; label: string }[] };
+ *   setBrain?: (value: string) => void;
  * }} hooks
  */
 export function createStoryUI(hooks) {
@@ -269,7 +279,7 @@ export function createStoryUI(hooks) {
    * With Auto on, `wait` is the seconds left before the text moves (null: not set yet) and `ending` says the end has had its time.
    * The newest scene comes a paragraph at a time: `parts` are its paragraphs and `step` the last one shown, `paced` the
    * characters of that one that were typed at the reading speed.
-   * @type {{ storyId: string; key: string; count: number; start: number; live: boolean; done: boolean; pageTop: number | null; nextTop: number | null; wait: number | null; ending: boolean; step: number; parts: string[]; paced: number } | null}
+   * @type {{ storyId: string; key: string; count: number; start: number; live: boolean; done: boolean; pageTop: number | null; nextTop: number | null; wait: number | null; ending: boolean; step: number; parts: string[]; paced: number; from: { turn: number; part: number } | null } | null}
    */
   let reader = null;
   /** @type {HTMLElement | null} */
@@ -692,14 +702,18 @@ export function createStoryUI(hooks) {
     const count = turns.length;
     const last = turns[count - 1];
     const storyId = String(state?.storyId || "");
-    const live = Boolean(state?.busy && liveDelta);
+    // The reply to a line that cut in has arrived: nothing left to keep the reader's place for.
+    if (cutFrom && (cutFrom.storyId !== storyId || (!state?.busy && count > cutFrom.turn + 2))) cutFrom = null;
+    // Cut in on, the page starts at the reader's place straight away, not once the reply begins.
+    const live = Boolean(state?.busy && (liveDelta || (cutFrom && last?.role === "player")));
     const key = live ? `live:${count}` : animateLatest ? `turn:${count}:${last.timestamp}` : "";
     if (key) {
       if (reader?.storyId === storyId && reader.key === key) return;
       // It begins with what the player chose or said, when that is what led to it.
       let start = live ? count : count - 1;
       if (turns[start - 1]?.role === "player") start -= 1;
-      reader = { storyId, key, count, start, live, done: false, pageTop: null, nextTop: null, wait: null, ending: false, step: 0, parts: [], paced: 0 };
+      const from = cutFrom && cutFrom.turn < start ? cutFrom : null;
+      reader = { storyId, key, count, start, from, live, done: false, pageTop: null, nextTop: null, wait: null, ending: false, step: 0, parts: [], paced: 0 };
     } else if (reader?.live && !state?.busy && reader.storyId === storyId && count === reader.count + 1) {
       // The text that was streaming in is now a turn: the reader stays on the page they are on.
       reader.live = false;
@@ -709,6 +723,9 @@ export function createStoryUI(hooks) {
       reader = null;
     }
   }
+
+  /** The paragraph being read when the player cut in: the next passage starts there, so the rest of the scene is not skipped. */
+  let cutFrom = /** @type {{ storyId: string; turn: number; part: number } | null} */ (null);
 
   /** The newest scene as far as the reader has got, kept so that Next can add to it. */
   function reached(body, text) {
@@ -748,6 +765,8 @@ export function createStoryUI(hooks) {
       const sceneKey = `${whenOf(turn)} · ${turn.timeOfDay} · ${turn.locationName}`;
       /** @type {HTMLElement | null} */
       let divider = null;
+      // A reply that moves on carries the new scene's heading where it starts, so none goes above it.
+      if (sceneKey !== lastScene && /^\[scene /m.test(turn.text)) lastScene = sceneKey;
       if (sceneKey !== lastScene) {
         const div = document.createElement("div");
         div.className = "story-scene-divider";
@@ -771,6 +790,7 @@ export function createStoryUI(hooks) {
       entry.append(who, body);
       textEl.appendChild(entry);
       if (i === reader?.start) readerStartEl = divider || entry;
+      if (reader && i === reader.from?.turn && body.children[reader.from.part]) readerStartEl = /** @type {HTMLElement} */ (body.children[reader.from.part]);
     }
     if (state?.busy && liveDelta) {
       const entry = document.createElement("div");
@@ -793,6 +813,9 @@ export function createStoryUI(hooks) {
     errorEl.textContent = msg || "";
     errorEl.hidden = !msg;
   }
+
+  /** The story whose card is asking how a new game starts (fresh, or from a finished game of the story it continues), or "". */
+  let carryAsk = "";
 
   function renderPicker() {
     pickerList.replaceChildren();
@@ -868,19 +891,94 @@ export function createStoryUI(hooks) {
       startBtn.type = "button";
       startBtn.className = item.hasAutoSave ? "ghost" : "primary";
       startBtn.textContent = item.hasAutoSave ? "New game" : "Start story";
-      startBtn.addEventListener("click", () => {
+      const begin = (carry) => {
         showError("");
         inPicker = false;
         picker.hidden = true;
         stage.hidden = false;
         setTextHidden(false);
-        hooks.send({ type: "story-start", storyId: item.id, protagonistName: nameInput.value.trim() || item.defaultProtagonistName });
+        hooks.send({ type: "story-start", storyId: item.id, protagonistName: nameInput.value.trim() || item.defaultProtagonistName, ...(carry ? { carry } : {}) });
+      };
+      // A story that continues another asks first: fresh, or from a finished game of the earlier one.
+      startBtn.addEventListener("click", () => {
+        if (!item.carryOver) return begin();
+        carryAsk = item.id;
+        carryChoice(item, actions, begin);
       });
       actions.appendChild(startBtn);
 
       card.appendChild(actions);
+      // The question stays open when the list is drawn again (a catalog comes after every scene and save).
+      if (item.carryOver && carryAsk === item.id) carryChoice(item, actions, begin);
       pickerList.appendChild(card);
     }
+  }
+
+  /**
+   * The question a new game of a continuing story asks, in place of the card's buttons: start fresh, or from one of the finished saves of
+   * the story it continues, each named by its ending, its date and the values it brings.
+   */
+  function carryChoice(item, actions, begin) {
+    const box = document.createElement("div");
+    box.className = "story-carry";
+    const q = document.createElement("p");
+    q.className = "story-carry-question";
+    q.textContent = `This story continues ${item.carryOver.fromTitle}. How do you want to start?`;
+    box.appendChild(q);
+    const option = (label, detail, carry, primary) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `story-carry-option ${primary ? "primary" : "ghost"}`;
+      const title = document.createElement("span");
+      title.textContent = label;
+      btn.appendChild(title);
+      if (detail) {
+        const small = document.createElement("small");
+        small.textContent = detail;
+        btn.appendChild(small);
+      }
+      btn.addEventListener("click", () => {
+        carryAsk = "";
+        begin(carry);
+      });
+      box.appendChild(btn);
+    };
+    const names = Object.fromEntries((item.characters || []).map((c) => [c.id, c.name]));
+    const saves = item.carryOver.saves || [];
+    const valuesOf = (affection) =>
+      Object.entries(affection || {})
+        .filter(([id, n]) => names[id] && n)
+        .map(([id, n]) => `${names[id]} ${n > 0 ? "+" : ""}${n}`)
+        .join(" · ");
+    const fresh = item.carryOver;
+    option(
+      fresh.freshLabel,
+      [fresh.freshEnding && `As if it ended “${fresh.freshEnding}”`, valuesOf(fresh.freshAffection) || "everyone starts at 0"].filter(Boolean).join(" · "),
+      "fresh",
+      !saves.length,
+    );
+    saves.forEach((save, i) => {
+      const values = valuesOf(save.affection);
+      const date = new Date(save.updatedAt).toLocaleDateString();
+      option(`Continue from: ${save.ending.title}`, [date, values].filter(Boolean).join(" · "), save.key, i === 0);
+    });
+    if (!saves.length) {
+      const none = document.createElement("p");
+      none.className = "story-carry-none";
+      none.textContent = `No finished game of ${item.carryOver.fromTitle} was found here. Play it to an ending to carry your choices over.`;
+      box.appendChild(none);
+    }
+    const cancel = document.createElement("button");
+    cancel.type = "button";
+    cancel.className = "ghost";
+    cancel.textContent = "Back";
+    cancel.addEventListener("click", () => {
+      carryAsk = "";
+      box.replaceWith(actions);
+    });
+    box.appendChild(cancel);
+    actions.replaceWith(box);
+    box.querySelector("button")?.focus();
   }
 
   const megabytes = (bytes) => `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
@@ -1130,6 +1228,7 @@ export function createStoryUI(hooks) {
    */
   function showArt() {
     if (!state) return;
+    drawStage();
     const turns = Array.isArray(state.turns) ? state.turns : [];
     const stepping = Boolean(reader && !reader.done && reader.parts.length);
     const count = reader?.parts.length || paragraphs(turns.at(-1)?.text).length;
@@ -1180,18 +1279,29 @@ export function createStoryUI(hooks) {
     img.decode().then(bring, bring);
   }
 
-  function renderStage() {
+  /** What was last drawn on the stage, so it is not drawn again (and its animations started over) for every page turn. */
+  let drawnStage = /** @type {string | null} */ (null);
+
+  /**
+   * Where the story is and who is there. A reply that moves on starts in the scene it answers: that one stays until the
+   * reader gets to the new scene's heading.
+   */
+  function drawStage() {
     if (!state) return;
-    syncPage();
-    hudEl.textContent = `${whenOf(state)} · ${state.timeOfDay} · ${state.locationName}`;
+    const held = Boolean(state.before && reader && !reader.done && reader.parts.length && reader.step < state.before.at);
+    const key = held ? "before" : "now";
+    if (drawnStage === key) return;
+    drawnStage = key;
+    const view = held ? state.before : state;
     syncLoading();
+    hudEl.textContent = `${whenOf(view)} · ${view.timeOfDay} · ${view.locationName}`;
 
     // Background (real image -> location placeholder gradient -> transparent default on bg=none)
-    if (state.bgUrl) {
-      bgEl.style.backgroundImage = `url("${state.bgUrl}")`;
+    if (view.bgUrl) {
+      bgEl.style.backgroundImage = `url("${view.bgUrl}")`;
       bgEl.classList.add("has-bg");
-    } else if (state.bgPlaceholder) {
-      bgEl.style.backgroundImage = state.bgPlaceholder;
+    } else if (view.bgPlaceholder) {
+      bgEl.style.backgroundImage = view.bgPlaceholder;
       bgEl.classList.add("has-bg");
     } else {
       bgEl.style.backgroundImage = "";
@@ -1202,7 +1312,7 @@ export function createStoryUI(hooks) {
     stopAnimations();
     for (const url of [state.endingImageUrl, ...(state.sceneShots || []).map((s) => s.url)]) if (url) new Image().src = url;
     spritesEl.replaceChildren();
-    const cast = Array.isArray(state.cast) ? state.cast : [];
+    const cast = Array.isArray(view.cast) ? view.cast : [];
     for (const member of cast) {
       const wrap = document.createElement("div");
       wrap.className = `story-sprite slot-${member.slot}${member.speaking ? " speaking" : " dimmed"}`;
@@ -1229,6 +1339,12 @@ export function createStoryUI(hooks) {
     }
     frameSprites();
     startSpriteAnimations();
+  }
+
+  function renderStage() {
+    if (!state) return;
+    syncPage();
+    drawnStage = null;
 
     // The player bar below the choices: portrait (a silhouette when the pack is not installed), name, and in the demo its note.
     protagLabel.textContent = state.protagonistName;
@@ -1446,10 +1562,31 @@ export function createStoryUI(hooks) {
   }
   voiceSelect.addEventListener("change", () => hooks.voice?.().setVoice(voiceSelect.value));
   rateSelect.addEventListener("change", () => hooks.voice?.().setRate(Number(rateSelect.value)));
+  /** The page's own Brain menu, offered here too, because Story mode has no composer to hold it. */
+  const brainSelect = /** @type {HTMLSelectElement} */ (el("story-brain"));
+  const brainHint = el("story-brain-hint");
+  const brainHintText = brainHint.textContent;
+  let brainAsked = 0;
+
+  function fillBrainOptions() {
+    const brains = hooks.brain?.();
+    el("story-brain-options").hidden = !brains || Boolean(state?.demoMode);
+    brainHint.textContent = brainHintText;
+    if (!brains) return;
+    brainSelect.replaceChildren(...brains.options.map((o) => new Option(o.label, o.value, false, o.value === brains.value)));
+  }
+
+  brainSelect.addEventListener("change", () => {
+    brainAsked = Date.now();
+    brainHint.textContent = brainHintText;
+    hooks.setBrain?.(brainSelect.value);
+  });
+
   el("story-toggle-options").addEventListener("click", () => {
     const next = optionsDrawer.hidden;
     closeDrawers();
     fillVoiceOptions();
+    fillBrainOptions();
     optionsDrawer.hidden = !next;
   });
   el("story-options-close").addEventListener("click", () => (optionsDrawer.hidden = true));
@@ -1533,7 +1670,10 @@ export function createStoryUI(hooks) {
     showError("");
     input.value = "";
     streamingText = "";
-    hooks.send({ type: "story-send", text });
+    // Sent with paragraphs of the scene still to come: it cuts in. All of the scene then shows, from where the reader was.
+    const cutIn = Boolean(reader && !reader.done && reader.step < reader.parts.length - 1);
+    cutFrom = cutIn ? { storyId: String(state?.storyId || ""), turn: reader.count - 1, part: reader.step } : null;
+    hooks.send({ type: "story-send", text, ...(cutIn ? { cutIn: true } : {}) });
   });
   stopBtn.addEventListener("click", () => hooks.send({ type: "story-stop" }));
   document.addEventListener("keydown", (e) => {
@@ -1570,9 +1710,28 @@ export function createStoryUI(hooks) {
       closeDrawers();
       syncPage();
     },
+    /** The server's answer to a change of brain made under Options: what it said (the chat it is written in is out of sight)... */
+    brainNotice(text) {
+      if (Date.now() - brainAsked > 5000) return;
+      brainHint.textContent = String(text || "");
+      const brains = hooks.brain?.();
+      if (brains) brainSelect.value = brains.value;
+    },
+    /** ...and which brain it is now. */
+    brainChanged() {
+      const brains = hooks.brain?.();
+      if (brains) brainSelect.value = brains.value;
+    },
     handleMessage(msg) {
       if (msg.type === "story-catalog") {
         catalog = Array.isArray(msg.stories) ? msg.stories : [];
+        // The demo's link to a continuing story, with a finished game of the earlier one here: ask on its card.
+        if (typeof msg.ask === "string" && catalog.some((item) => item.id === msg.ask && item.carryOver)) {
+          carryAsk = msg.ask;
+          inPicker = true;
+          picker.hidden = false;
+          stage.hidden = true;
+        }
         renderPicker();
         renderRemote();
         return true;
