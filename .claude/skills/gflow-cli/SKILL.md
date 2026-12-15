@@ -34,8 +34,7 @@ gflow image t2i "PROMPT" --model nano3 --aspect 16:9 --count 1 --out-file storie
   by themselves.
 - The file is saved as `.jpg` whatever the name says. 4:3 is 2336x1752. About two minutes each; allow 30 minutes per
   call when the profile may be busy (below).
-- For a set, copy Year Two's `draw.py` (it skips what exists, waits for the profile, stops on a real failure; set its
-  `PAUSE` to 30, it still says 120) and keep
+- For a set, copy Year Two's `draw.py` (it skips what exists, waits for the profile, stops on a real failure, draws 30 s apart) and keep
   the prompts in a JSON file next to it, so every picture can be drawn again.
 - Look at every picture at full size before using it, and note the prompt and references in `prompts.md`.
 
