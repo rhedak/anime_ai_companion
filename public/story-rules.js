@@ -118,10 +118,10 @@ const line = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().
  * A story's `carryOver`: it continues another story (`from`), and a new game starts either fresh or from a save of that story that reached
  * one of its `endings` (all of them when none are listed). The flags of that save (only those in `flags`, when listed) come over with
  * `prefix` in front, and so does the ending's id; each character's value comes over for the characters in `affection` (all of this story's,
- * when none are listed). `fresh` is the start without a save: an ending of the earlier story to assume, its flags and values. `recap` lines
+ * when none are listed), no higher than `cap` when that is given. `fresh` is the start without a save: an ending of the earlier story to assume, its flags and values. `recap` lines
  * whose condition holds at the start tell a brain what happened before. Checked here because the demo reads a story.json as it is written.
  * @param {any} manifest
- * @returns {null | { from: string; title: string; prefix: string; endings: string[]; flags: string[] | null; affection: string[] | null;
+ * @returns {null | { from: string; title: string; prefix: string; endings: string[]; flags: string[] | null; affection: string[] | null; cap: number | null;
  *   fresh: { label: string; ending: string; endingTitle: string; flags: string[]; affection: Record<string, number> }; recap: Array<{ requires?: any; text: string }> }}
  */
 export function carryOverOf(manifest) {
@@ -139,6 +139,7 @@ export function carryOverOf(manifest) {
     endings: ids(c.endings),
     flags: Array.isArray(c.flags) ? ids(c.flags) : null,
     affection: Array.isArray(c.affection) ? ids(c.affection) : null,
+    cap: Number.isFinite(c.cap) ? Math.max(0, Math.min(1000, Math.round(c.cap))) : null,
     fresh: {
       label: line(fresh.label, 80) || "Start fresh",
       ending: typeof fresh.ending === "string" && ID.test(fresh.ending) ? fresh.ending : "",
@@ -165,6 +166,16 @@ export function canCarry(carry, saved) {
 }
 
 /**
+ * The numbers of a finished save as they come over: none above `cap`.
+ * @param {{ cap: number | null }} carry
+ * @param {unknown} values
+ * @returns {Record<string, number>}
+ */
+export function carriedValues(carry, values) {
+  return Object.fromEntries(Object.entries(nums(values)).map(([id, n]) => [id, carry.cap === null || typeof n !== "number" ? n : Math.min(n, carry.cap)]));
+}
+
+/**
  * What a new game of a continuing story starts with: the flags and values of a finished save of the earlier story (fresh when `saved` is
  * null), and a note of where it came from, with the recap lines that hold.
  * @param {NonNullable<ReturnType<typeof carryOverOf>>} carry
@@ -178,7 +189,7 @@ export function carriedStart(carry, characterIds, saved, fromTitle) {
   const flags = [...new Set([...earlier, ...(ending ? [ending.id] : [])].map((f) => `${carry.prefix}${f}`).filter((f) => ID.test(f)))];
   /** @type {Record<string, number>} */
   const affection = {};
-  const values = saved ? nums(saved.affection) : carry.fresh.affection;
+  const values = saved ? carriedValues(carry, saved.affection) : carry.fresh.affection;
   for (const id of characterIds) {
     const n = values[id];
     affection[id] = (!carry.affection || carry.affection.includes(id)) && typeof n === "number" && Number.isFinite(n) ? n : 0;

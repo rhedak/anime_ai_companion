@@ -3,6 +3,7 @@ import path from "node:path";
 import {
   canCarry,
   carriedStart,
+  carriedValues,
   carryOverOf,
   conditionHolds as sharedConditionHolds,
   openBranches as sharedOpenBranches,
@@ -608,7 +609,7 @@ export function carrySaves(savesDir: string, carry: StoryCarryOver): StoryCarryS
     const same = `${data.ending.id}:${data.updatedAt}`;
     if (seen.has(same)) continue;
     seen.add(same);
-    out.push({ key, protagonistName: data.protagonistName, ending: data.ending, affection: { ...data.affection }, updatedAt: data.updatedAt });
+    out.push({ key, protagonistName: data.protagonistName, ending: data.ending, affection: carriedValues(carry, data.affection), updatedAt: data.updatedAt });
   }
   // The kept copy of an ending wins over a slot with the same game in it, so the list names the ending's own file.
   out.sort((a, b) => b.updatedAt - a.updatedAt || Number(b.key.startsWith("finished-")) - Number(a.key.startsWith("finished-")));

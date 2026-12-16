@@ -14,6 +14,7 @@ export interface StoryCarryOver {
   endings: string[];
   flags: string[] | null;
   affection: string[] | null;
+  cap: number | null;
   fresh: { label: string; ending: string; endingTitle: string; flags: string[]; affection: Record<string, number> };
   recap: Array<{ requires?: unknown; text: string }>;
 }
@@ -26,6 +27,7 @@ export interface StoryCarried {
 }
 export function carryOverOf(manifest: unknown): StoryCarryOver | null;
 export function canCarry(carry: StoryCarryOver, saved: unknown): boolean;
+export function carriedValues(carry: { cap: number | null }, values: unknown): Record<string, number>;
 export function carriedStart(
   carry: StoryCarryOver,
   characterIds: string[],

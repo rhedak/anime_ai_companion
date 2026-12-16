@@ -167,6 +167,12 @@ describe("a story that continues another", () => {
       assert.match(buildStorySystemPrompt(two, fresh), /The player started fresh: take it that it ended as "Rivals"\./);
       assert.deepEqual(createCarriedStoryState(two, savesDir, "Year One", undefined)!.flags.sort(), ["y1_refused", "y1_rivals"], "no answer is fresh");
 
+      const capped = { ...two, carryOver: { ...two.carryOver!, cap: 2 } };
+      assert.deepEqual(createCarriedStoryState(capped, savesDir, "Year One", "finished-friends")!.affection, { dra: 2, ron: -1, new: 0 }, "nothing above the cap");
+      assert.deepEqual(carrySaves(savesDir, capped.carryOver)[0].affection, { dra: 2, ron: -1 }, "the question shows what would come over");
+      assert.equal(carryOverOf({ id: "two", carryOver: { from: "one", cap: 2 } })?.cap, 2);
+      assert.equal(carryOverOf({ id: "two", carryOver: { from: "one" } })?.cap, null);
+
       assert.equal(createCarriedStoryState(two, savesDir, "Year One", "auto"), null, "a bad ending does not carry");
       assert.equal(createCarriedStoryState(two, savesDir, "Year One", "slot-2"), null, "an unfinished game does not carry");
       assert.equal(createCarriedStoryState(two, savesDir, "Year One", "slot-9"), null);
