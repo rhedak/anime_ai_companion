@@ -150,6 +150,7 @@ The game keeps a copy of every ending you reach, so a new game of the earlier st
 - The earlier game's flags come over with `prefix` in front, and so does the id of its ending (`y1_spark`). Test them in `requires` like any
   other flag. `flags` limits which ones come over.
 - `affection` names the characters whose numbers come over. The others start at 0.
+- `cap` is the highest number that comes over, so that a good earlier game starts you ahead without opening every choice at once.
 - `fresh` is the start without a save: the ending to take as given, and its flags and numbers. They get the same prefix.
 - `recap` lines whose `requires` hold at the start tell the brain what happened before. The demo shows nothing of them; write those
   reactions into the scenes with `script.also` instead.

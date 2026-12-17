@@ -4,7 +4,7 @@
  * handcrafted beat prose + clickable choices, and persists saves in localStorage.
  */
 
-import { beatArt, beatScript, canCarry, carriedStart, carryOverOf, justArrived, openBranches, paragraphs, whenLabel, takePictures } from "../public/story-rules.js";
+import { beatArt, beatScript, canCarry, carriedStart, carriedValues, carryOverOf, justArrived, openBranches, paragraphs, whenLabel, takePictures } from "../public/story-rules.js";
 import { PACKS_SITE } from "./remote-packs.js";
 
 const DOWNLOAD_URL = "https://rhedak.github.io/anime_ai_companion/download.html";
@@ -432,7 +432,7 @@ export function createDemoStory({
       const same = `${saved.ending.id}:${saved.updatedAt}`;
       if (seen.has(same)) continue;
       seen.add(same);
-      out.push({ key, protagonistName: saved.protagonistName, ending: saved.ending, affection: { ...saved.affection }, updatedAt: saved.updatedAt ?? 0 });
+      out.push({ key, protagonistName: saved.protagonistName, ending: saved.ending, affection: carriedValues(carry, saved.affection), updatedAt: saved.updatedAt ?? 0 });
     }
     return out.sort((a, b) => b.updatedAt - a.updatedAt || Number(b.key.startsWith("finished-")) - Number(a.key.startsWith("finished-")));
   }
