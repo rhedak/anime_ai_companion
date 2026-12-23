@@ -75,8 +75,10 @@ for the session lets her browse freely until the app restarts or you run `/brows
 
 The browser docks into the right side of the app window (moving your companion behind the chat on the left) and keeps
 its own profile apart from your Chrome (sign in by hand in it; `/browser forget` clears every sign-in). She can open
-pages, read them, click, type, scroll, take screenshots, wait for generated images to finish, upload files from your
+pages, read them, find things on them, click, type, scroll, take screenshots, wait for generated images to finish, upload files from your
 work folder (`.webp` files are automatically converted to `.png` so web image tools accept them), and download files.
+Once you have allowed it for the session, each action also tells her what changed on the page, and she can run several
+actions in one go, so a task takes fewer replies.
 
 - **Works with every brain:** Claude Code, Grok Build (previously Cursor), opencode, Antigravity, and tool-capable Ollama
   models (vision models also receive screenshots; non-vision models use `browser_read`).

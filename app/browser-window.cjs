@@ -342,13 +342,18 @@ function createBuiltInBrowser(opts) {
     return { url: wc.getURL(), title: wc.getTitle() };
   }
 
-  async function readPage(maxChars = 12_000) {
+  async function readPage({ maxChars, maxElements, query } = {}) {
     ensureViews();
     const cap = Math.max(500, Math.min(40_000, Number(maxChars) || 12_000));
-    return evaluate((limit) => {
+    const most = Math.max(1, Math.min(400, Number(maxElements) || 150));
+    const needle = typeof query === "string" ? query.trim().toLowerCase() : "";
+    return evaluate((limit, mostElements, q) => {
       const sym = Symbol.for("anaico.browserRefs");
       const refMap = new Map();
       globalThis[sym] = refMap;
+      // An element keeps its ref for as long as it lives, so that a later look can say what changed.
+      const idSym = Symbol.for("anaico.browserRefIds");
+      const ids = globalThis[idSym] || (globalThis[idSym] = { of: new WeakMap(), next: 0 });
 
       const isVisible = (el) => {
         if (typeof el.checkVisibility === "function") {
@@ -377,11 +382,11 @@ function createBuiltInBrowser(opts) {
       ].join(", ");
 
       const elements = [];
-      let n = 0;
       for (const el of document.querySelectorAll(selector)) {
-        if (elements.length >= 150) break;
+        if (elements.length >= mostElements) break;
         if (!isVisible(el)) continue;
-        const ref = `e${++n}`;
+        if (!ids.of.has(el)) ids.of.set(el, ++ids.next);
+        const ref = `e${ids.of.get(el)}`;
         refMap.set(ref, el);
         const tag = el.tagName.toLowerCase();
         const type = tag === "input" ? (el.getAttribute("type") || "text").toLowerCase() : undefined;
@@ -404,12 +409,14 @@ function createBuiltInBrowser(opts) {
           if (val) entry.value = val;
         }
         if (el.disabled || el.getAttribute("aria-disabled") === "true") entry.disabled = true;
+        if (q && ![entry.label, entry.tag, entry.role, entry.type, entry.value, entry.href].some((v) => String(v || "").toLowerCase().includes(q))) continue;
         elements.push(entry);
       }
 
-      const text = (document.body?.innerText || "").replace(/\n{3,}/g, "\n\n").slice(0, limit);
-      return { url: location.href, title: document.title, text, elements };
-    }, cap);
+      let text = (document.body?.innerText || "").replace(/\n{3,}/g, "\n\n");
+      if (q) text = text.split("\n").filter((line) => line.toLowerCase().includes(q)).slice(0, 10).join("\n");
+      return { url: location.href, title: document.title, text: text.slice(0, limit), elements };
+    }, cap, most, needle);
   }
 
   async function resolveRefPoint(ref) {
@@ -449,7 +456,7 @@ function createBuiltInBrowser(opts) {
       throw new Error("Provide either ref (from browser_read) or x and y coordinates.");
     }
     nativeClick(pt.x, pt.y);
-    await sleep(150);
+    await sleep(400); // long enough for most pages to show what the click did
     await waitForMainFrame(4_000);
     pushBarState();
     const wc = pageView.webContents;
@@ -533,9 +540,21 @@ function createBuiltInBrowser(opts) {
   async function takeScreenshot() {
     showPane();
     const wc = pageView.webContents;
-    const img = await wc.capturePage();
-    const size = img.getSize();
-    const scaled = size.width > 1280 ? img.resize({ width: 1280, quality: "good" }) : img;
+    let img;
+    // A capture right after the pane opens or a page loads can fail once ("UnknownVizError").
+    for (let attempt = 1; !img; attempt += 1) {
+      try {
+        img = await wc.capturePage();
+      } catch (err) {
+        if (attempt >= 5) throw new Error(`Could not take a screenshot (${err?.message || err}). The window may be hidden or minimised.`);
+        console.error(`screenshot attempt ${attempt} failed: ${err?.message || err}`);
+        await sleep(300);
+      }
+    }
+    // One picture pixel per page pixel, so that a position read off it is the position browser_click takes.
+    // (On a Retina screen the capture is twice the view's size.)
+    const { width } = pageView.getBounds();
+    const scaled = width > 0 && img.getSize().width !== width ? img.resize({ width, quality: "good" }) : img;
     const buf = scaled.toJPEG(75);
     return { data: buf.toString("base64"), mimeType: "image/jpeg", url: wc.getURL(), title: wc.getTitle() };
   }
@@ -682,7 +701,7 @@ function createBuiltInBrowser(opts) {
       case "open":
         return openUrl(params.url);
       case "read":
-        return readPage(params.maxChars);
+        return readPage(params);
       case "click":
         return clickTarget(params);
       case "type":
