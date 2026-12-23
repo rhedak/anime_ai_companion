@@ -7,18 +7,26 @@ import { openBranches, beatScript, conditionHolds, carryOverOf, carriedStart } f
 const story = JSON.parse(readFileSync(process.argv[2], "utf8"));
 const beats = Object.fromEntries(story.beats.map((b) => [b.id, b]));
 const carry = carryOverOf(story);
-const looked = { flags: new Set(), chars: new Set() }; // what the conditions of this story look at
-(function scan(v) {
-  if (Array.isArray(v)) return v.forEach(scan);
-  if (!v || typeof v !== "object") return;
+function looksAt(v, out = { flags: new Set(), chars: new Set() }) { // what the conditions in here look at
+  if (Array.isArray(v)) { v.forEach((x) => looksAt(x, out)); return out; }
+  if (!v || typeof v !== "object") return out;
   for (const [k, x] of Object.entries(v)) {
     if (k === "requires" && x && typeof x === "object") {
-      for (const f of [...(x.flags || []), ...(x.notFlags || []), ...(x.anyFlags || [])]) looked.flags.add(f);
-      for (const c of [...Object.keys(x.minAffection || {}), ...Object.keys(x.maxAffection || {})]) looked.chars.add(c);
+      for (const f of [...(x.flags || []), ...(x.notFlags || []), ...(x.anyFlags || [])]) out.flags.add(f);
+      for (const c of [...Object.keys(x.minAffection || {}), ...Object.keys(x.maxAffection || {})]) out.chars.add(c);
     }
-    scan(x);
+    looksAt(x, out);
   }
-})(story.beats);
+  return out;
+}
+const looked = looksAt(story.beats);
+// What a beat or anything after it still looks at: states that differ only in the rest play the same from there.
+const ahead = Object.fromEntries(story.beats.map((b) => [b.id, looksAt(b)]));
+for (let grew = true; grew; ) {
+  grew = false;
+  for (const b of story.beats) for (const br of b.branches || []) for (const kind of ["flags", "chars"]) for (const x of ahead[br.nextBeat]?.[kind] || [])
+    if (!ahead[b.id][kind].has(x)) { ahead[b.id][kind].add(x); grew = true; }
+}
 const starts = carry ? carriedStarts() : [{ affection: {}, flags: [] }];
 const setFlags = new Set([...story.beats.flatMap((b) => b.branches.flatMap((br) => br.setFlags || [])), ...starts.flatMap((s) => s.flags)]);
 const problems = new Set(); const endings = new Map(); const seen = new Set(); const usedVariants = new Set(); const usedAlso = new Set();
@@ -43,8 +51,8 @@ function walk(id, st, trail) {
   for (const br of open) {
     const aff = { ...st.affection }; for (const [k, v] of Object.entries(br.affection || {})) aff[k] = (aff[k] ?? 0) + v;
     const flags = [...new Set([...st.flags, ...(br.setFlags || [])])];
-    // Two states that differ only in flags and numbers no condition looks at play the same from here on.
-    const key = `${br.nextBeat}|${JSON.stringify(Object.entries(aff).filter(([k]) => looked.chars.has(k)).sort())}|${flags.filter((f) => looked.flags.has(f)).sort()}`;
+    // Two states that differ only in flags and numbers nothing ahead looks at play the same from here on.
+    const key = `${br.nextBeat}|${JSON.stringify(Object.entries(aff).filter(([k]) => ahead[br.nextBeat].chars.has(k)).sort())}|${flags.filter((f) => ahead[br.nextBeat].flags.has(f)).sort()}`;
     if (seen.has(key)) { paths++; continue; } seen.add(key);
     walk(br.nextBeat, { affection: aff, flags }, [...trail, id]);
   }
