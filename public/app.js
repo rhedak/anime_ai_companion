@@ -1192,6 +1192,58 @@ function addColdCache(msg) {
   coldEl = { card, actions, text: msg.text };
 }
 
+// A chat message that asks for her tools (the browser, files, commands): it waits until the user says whether to switch to work mode.
+let workEl = null; // { card, actions, text }
+
+const WORK_NEEDS = { browser: "That needs the browser", files: "That needs your files", commands: "That needs a command" };
+
+function addWorkOffer(msg) {
+  workEl?.card.remove();
+  const card = document.createElement("div");
+  card.className = "msg perm";
+  const title = document.createElement("div");
+  title.className = "perm-title";
+  title.textContent = WORK_NEEDS[msg.need] ?? "That needs her tools";
+  const desc = document.createElement("div");
+  desc.className = "perm-desc";
+  desc.textContent = "She has no tools in chat mode. Switch to work mode and send your message there? Work mode needs a project folder:";
+  const folder = document.createElement("input");
+  folder.type = "text";
+  folder.className = "perm-folder";
+  folder.value = msg.folder;
+  folder.placeholder = "/path/to/your/project";
+  folder.setAttribute("aria-label", "Project folder");
+  const actions = document.createElement("div");
+  actions.className = "perm-actions";
+  const button = (label, cls, choice) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.className = cls;
+    b.onclick = () => ws.send(JSON.stringify({ type: "work-reply", choice, folder: folder.value }));
+    return b;
+  };
+  actions.append(button("Switch to Work, then send", "allow", "switch"), button("Send in Chat", "session", "chat"), button("Don't send", "deny", "cancel"));
+  card.append(title, desc, folder, actions);
+  log.append(card);
+  log.scrollTop = log.scrollHeight;
+  workEl = { card, actions, folder, text: msg.text };
+}
+
+function resolveWorkOffer(choice) {
+  if (!workEl) return;
+  const done = document.createElement("div");
+  done.className = "perm-done";
+  done.textContent = { switch: "Switched to Work", chat: "Sent in Chat", cancel: "Not sent", dropped: "Cancelled" }[choice] ?? "Done";
+  workEl.folder.disabled = true;
+  workEl.actions.replaceWith(done);
+  // Not sent: give the user their words back instead of losing them.
+  if ((choice === "cancel" || choice === "dropped") && !input.value) {
+    input.value = workEl.text;
+    input.dispatchEvent(new Event("input"));
+  }
+  workEl = null;
+}
+
 // Installing opencode for her (src/install-opencode.ts). The card says who is contacted, how much is fetched and where it goes, and nothing happens
 // until the button is pressed. Afterwards the page picks the brain, as if from the Brain menu.
 let installEl = null; // { card, desc, actions, active }
@@ -1457,6 +1509,7 @@ function handle(msg) {
       // The conversation so far, replayed to a freshly opened or reloaded tab.
       log.replaceChildren();
       coldEl = null;
+      workEl = null;
       memoryEls.clear();
       toolEls.clear();
       for (const item of msg.items) {
@@ -1637,6 +1690,12 @@ function handle(msg) {
     case "cold-cache":
       addColdCache(msg);
       break;
+    case "work-offer":
+      addWorkOffer(msg);
+      break;
+    case "work-resolved":
+      resolveWorkOffer(msg.choice);
+      break;
     case "install-offer":
       addInstallOffer(msg);
       break;
@@ -1784,6 +1843,7 @@ function handle(msg) {
       log.replaceChildren();
       sayLook();
       coldEl = null;
+      workEl = null;
       skillsEl = null;
       cardEl = null;
       showBubble("");

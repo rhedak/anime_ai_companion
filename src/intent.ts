@@ -85,3 +85,26 @@ export function wantsActivityEnd(user: string, active: string | null): boolean {
   const what = `(?:\\s+(?:activity|${escape(stemOf(active))}\\w*))?`;
   return new RegExp(`^(?:let'?s\\s+)?(?:stop|end|quit)${filler}${what}${filler}$`).test(sentence) || /^(?:that'?s\s+)?enough(?:\s+now)?$/.test(sentence);
 }
+
+/** What a message asks for that only work mode has: her tools. */
+export type WorkNeed = "browser" | "files" | "commands";
+
+/** How an order or a polite request starts; what follows must be the verb itself, so "how do I open a file?" and "I opened the file" are neither. */
+const ASKING = /^(?:(?:(?:can|could|would|will) you|i (?:want|need) you to|i'd like you to|let'?s|lets|go ahead and)\s+)?(?:please\s+)?/;
+const URL_LIKE = /\bhttps?:\/\/\S+|\bwww\.\S+|\b[a-z0-9-]+\.(?:com|org|net|io|dev|ai|app|de)\b/;
+
+const WORK_ASKS: [WorkNeed, RegExp][] = [
+  ["browser", /^(?:open|start|launch|use|bring up)\b.{0,30}\bbrowser\b/],
+  ["browser", new RegExp(`^(?:open|visit|go to|browse(?: to)?|navigate to|load|check out|look at)\\b.{0,30}(?:${URL_LIKE.source})`)],
+  ["browser", /^(?:search|browse|look up|google)\b.{0,60}\b(?:the web|online|the internet|in the browser)\b/],
+  ["commands", /^(?:run|execute)\b.{0,40}\b(?:command|script|tests?|build|npm|git|make|shell|terminal)\b/],
+  ["files", /^(?:create|make|write|edit|fix|change|update|delete|rename|read|open|look at|check|refactor|review)\b.{0,50}\b(?:files?|folder|directory|codebase|code|repo(?:sitory)?|project)\b/],
+];
+
+/** Which of her tools this chat message clearly asks for, or null. Only orders and polite requests count: the page then offers work mode, it never switches by itself. */
+export function workRequest(user: string): WorkNeed | null {
+  const text = normalise(user);
+  if (!text || text.startsWith("/") || text.startsWith("!")) return null;
+  const rest = text.replace(ASKING, "");
+  return WORK_ASKS.find(([, asks]) => asks.test(rest))?.[0] ?? null;
+}

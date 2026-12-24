@@ -194,6 +194,7 @@ form.composer.shell textarea { font-family: var(--font-mono); }
 .perm-title { font-weight: 600; margin-bottom: 4px; }
 .perm-desc { font-size: var(--font-size-small); color: var(--muted); margin-bottom: 6px; }
 .perm-input { margin: 0 0 8px; padding: 8px 10px; max-height: 160px; overflow: auto; background: var(--code-bg); border-radius: var(--radius-sm); font: 12px/1.4 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.perm-folder { box-sizing: border-box; width: 100%; margin: 0 0 8px; padding: 6px 10px; background: var(--code-bg); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-sm); font: 12px/1.4 var(--font-mono); }
 .perm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .perm-actions button { padding: 6px 12px; font-size: var(--font-size-small); }
 .perm-actions .deny { background: var(--fill-2); color: var(--text); }

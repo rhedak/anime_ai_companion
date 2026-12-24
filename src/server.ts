@@ -12,6 +12,7 @@ import { Transcript, claudeSessionExists } from "./transcript.ts";
 import { resolveCreatorSrc } from "./creator.ts";
 import { brainProgram, isInstalled, programLabel } from "./programs.ts";
 import { MAX_IMAGE_BYTES, MAX_MESSAGE_BYTES, parseImages, sniffImageType, type ImageInput } from "./images.ts";
+import { workRequest } from "./intent.ts";
 import { listSessions, loadSessionItems, sessionContext, sessionPath, type SessionInfo } from "./sessions.ts";
 import { coldCache, type ConversationState } from "./cache-guard.ts";
 import { ClaudeCodeProvider } from "./providers/claude-code.ts";
@@ -2007,6 +2008,14 @@ const turns = createTurnService({
   knownActivities: () => Object.keys(activePack ? animatedActivities(activePack, activityIndex[activePack.character?.id ?? ""]) : (drawnActivities() ?? {})),
   currentActivity: () => activity,
   chatMode: () => mode === "chat",
+  workNeed: (text, remote) => {
+    if (mode !== "chat" || basicMode || sceneId || !provider.canUseTools) return null;
+    const need = workRequest(text);
+    // The built-in browser is the desktop app's, and never a phone's.
+    return need === "browser" && (remote || !browser.available) ? null : need;
+  },
+  workFolder: () => settings.projectDir,
+  switchToWork: (folder, say) => switchMode("work", folder, say),
   sceneNote: () => (mode === "chat" && sceneId ? sceneNoteText : null),
   sceneEndedByHer: () => {
     stopScene();
@@ -2155,7 +2164,7 @@ wss.on("connection", (ws) => {
           });
         return;
       }
-      turns.submit(msg.text, images, say);
+      turns.submit(msg.text, images, say, { remote });
     } else if (msg.type === "card-reply" && (msg.choice === "apply" || msg.choice === "cancel")) {
       await cards.answer(msg.choice, msg.use, (text) => ws.send(JSON.stringify({ type: "notice", text })), remote);
     } else if (msg.type === "memory-reply") {
@@ -2171,6 +2180,8 @@ wss.on("connection", (ws) => {
       skills.change(msg.value, (text) => ws.send(JSON.stringify({ type: "notice", text })));
     } else if (msg.type === "skills-reply") {
       skills.answer(msg.choice, remote, (text) => ws.send(JSON.stringify({ type: "notice", text })));
+    } else if (msg.type === "work-reply" && typeof msg.choice === "string") {
+      await turns.answerWork(msg.choice, typeof msg.folder === "string" ? msg.folder : "", (text) => ws.send(JSON.stringify({ type: "notice", text })));
     } else if (msg.type === "cold-reply" && typeof msg.choice === "string") {
       turns.answerCold(msg.choice, (text) => ws.send(JSON.stringify({ type: "notice", text })));
     } else if (msg.type === "permission-reply" && typeof msg.id === "string") {

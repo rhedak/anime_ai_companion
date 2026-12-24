@@ -9,6 +9,12 @@ regular Claude Code session. She asks first.
 
 ![An approval card showing the exact change](assets/work.png)
 
+## Asking from chat mode
+
+She has no tools in chat mode. When a message there clearly asks for them ("open example.com", "fix the bug in my code",
+"run the tests"), the app holds it and asks: switch to work mode and send it there, send it in chat as it is, or don't
+send it. It never switches by itself. The browser question only appears in the desktop app.
+
 ## Approvals
 
 Every action that is not pre-approved shows an **approval card** with the exact command or file change. Choose

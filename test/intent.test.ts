@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { lookRequest, refuses, wantedActivity, wantsActivityEnd } from "../src/intent.ts";
+import { lookRequest, refuses, wantedActivity, wantsActivityEnd, workRequest } from "../src/intent.ts";
 
 const PRESETS = ["risa", "franzi", "linnea"];
 const KNOWN = ["tennis", "swimming", "dancing", "cooking", "reading"];
@@ -60,4 +60,30 @@ test("her own refusal is respected", () => {
   assert.equal(refuses("Sorry, I can't do that right now."), true);
   assert.equal(refuses("Not now, I'm busy."), true);
   assert.equal(refuses("Yes! Tennis sounds so fun!"), false);
+});
+
+test("a request for her tools is recognised, so chat mode can offer work mode", () => {
+  for (const [text, need] of [
+    ["please start the built in browser and open https://grok.com/imagine", "browser"],
+    ["can you open example.com for me?", "browser"],
+    ["use the browser", "browser"],
+    ["search the web for a recipe", "browser"],
+    ["run the tests", "commands"],
+    ["fix the bug in my code", "files"],
+    ["could you please create a file called notes.txt", "files"],
+  ] as const) assert.equal(workRequest(text), need, text);
+});
+
+test("talk about files and browsers is not a request for them", () => {
+  for (const text of [
+    "how do I open a file in python?",
+    "I opened the browser yesterday",
+    "do you like the browser?",
+    "don't open that website",
+    "write me a poem",
+    "go to sleep",
+    "let's play tennis",
+    "open up about your feelings",
+    "/work ~/project",
+  ]) assert.equal(workRequest(text), null, text);
 });

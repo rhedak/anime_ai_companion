@@ -2724,3 +2724,40 @@ describe("a small model that answers a clear request in words and writes no tag"
     }
   });
 });
+
+describe("asking for tools in chat mode", { skip }, () => {
+  let server: RunningServer;
+  before(async () => {
+    server = await startServer({ delay: 50 });
+  });
+  after(async () => {
+    await server.stop();
+  });
+
+  test("the message waits for the question; 'switch' changes to work mode and sends it, 'cancel' drops it", async () => {
+    const c = await server.client();
+    await c.next("history");
+
+    const dropped = c.mark;
+    c.say("run the tests");
+    await c.next("work-offer", 5000, dropped);
+    c.send({ type: "work-reply", choice: "cancel" });
+    await c.next((e) => e.type === "work-resolved" && e.choice === "cancel", 5000, dropped);
+
+    const from = c.mark;
+    c.say("fix the bug in my code");
+    const card = await c.next("work-offer", 5000, from);
+    assert.equal(card.need, "files");
+    assert.equal(card.text, "fix the bug in my code");
+
+    // No folder: it says why and the question stays open.
+    c.send({ type: "work-reply", choice: "switch", folder: "" });
+    await c.next((e) => e.type === "notice" && /project folder/.test(e.text), 5000, from);
+    assert.ok(!c.since(from).some((e) => e.type === "work-resolved" || e.type === "user"));
+
+    c.send({ type: "work-reply", choice: "switch", folder: server.project });
+    await c.next((e) => e.type === "mode" && e.mode === "work", 8000, from);
+    await c.next((e) => e.type === "user" && e.text === "fix the bug in my code", 8000, from);
+    await c.done(from);
+  });
+});
