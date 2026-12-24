@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { test } from "node:test";
 import { checkAll, formatDoctor, type Probe } from "../src/doctor.ts";
 import { OPENCODE_PIN, opencodeAsset, opencodeFolder } from "../src/install-opencode.ts";
@@ -20,6 +21,7 @@ function machine(overrides: Partial<Probe> & { files?: string[]; programs?: Reco
   return {
     env: {},
     nodeVersion: "25.9.0",
+    platform: "linux",
     root: "/repo",
     home: "/home/me",
     port: 3737,
@@ -170,4 +172,38 @@ test("inside the app: the port is its own (not tested), her data folder is named
   assert.ok(lines.some((l) => l.level === "ok" && /Running on port 3737/.test(l.text)));
   assert.ok(lines.some((l) => l.level === "ok" && /Her data folder is writable \(\/appdata\/data/.test(posixLine(l.text))));
   assert.ok(lines.some((l) => /Claude Code 2\.1\.296/.test(l.text)), "an answer that arrives as a promise is awaited");
+});
+
+test("an Intel build on Apple Silicon is pointed out: the running program, and the checkout's desktop Electron", async () => {
+  const electron = "/repo/app/node_modules/electron/dist/Electron.app/Contents/MacOS/Electron";
+  const mac = (translated: string, kind: string, env: Record<string, string> = {}) =>
+    machine({
+      platform: "darwin",
+      env,
+      files: [electron],
+      programs: {
+        "claude --version": "2.1.296",
+        "sysctl -n sysctl.proc_translated": translated,
+        "sysctl -n hw.optional.arm64": "1",
+        [`file -b ${electron}`]: `Mach-O 64-bit executable ${kind}`,
+      },
+    });
+  const intel = async (p: Probe) => (await checkAll(p)).filter((l) => /Intel/.test(l.text));
+  assert.deepEqual(await intel(mac("0", "arm64")), []);
+  const electronOnly = await intel(mac("0", "x86_64"));
+  assert.equal(electronOnly.length, 1);
+  assert.match(electronOnly[0].hint!, /npm_config_arch=arm64/);
+  const node = await intel(mac("1", "arm64"));
+  assert.match(node[0].hint!, /arm64\) build of Node/);
+  const desktop = await intel(mac("1", "arm64", { ELECTRON_RUN_AS_NODE: "1" }));
+  assert.match(desktop[0].hint!, /desktop app/);
+  assert.ok([...electronOnly, ...node, ...desktop].every((l) => l.level === "warn"), "slow, not broken");
+});
+
+test("the desktop shell warns only on a translated Mac, with the way out that fits how it was installed", () => {
+  const { translationWarning } = createRequire(import.meta.url)("../app/arch-check.cjs");
+  assert.equal(translationWarning({ platform: "darwin", translated: false, packaged: true }), null);
+  assert.equal(translationWarning({ platform: "win32", translated: true, packaged: true }), null);
+  assert.match(translationWarning({ platform: "darwin", translated: true, packaged: true }).detail, /Download the Apple Silicon/);
+  assert.match(translationWarning({ platform: "darwin", translated: true, packaged: false }).detail, /npm_config_arch=arm64/);
 });

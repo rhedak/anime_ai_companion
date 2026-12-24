@@ -89,3 +89,5 @@ prints what is missing and how to fix it. Nothing is installed or changed, and i
 3. **Check the port.** Something else may be using 3737: set `PORT`.
 4. **Read the log.** In the background mode it is `data/server.log`. Problems in the page itself also show as an
    orange line in the chat.
+5. **Slow on an Apple Silicon Mac?** The Intel build runs translated and is much slower, most of all the built-in
+   browser. Install the Apple Silicon (arm64) version. The app and `anaico --doctor` say so when this is the case.

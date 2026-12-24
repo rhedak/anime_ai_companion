@@ -24,6 +24,7 @@
     "files": [
       "main.cjs",
       "update-check.cjs",
+      "arch-check.cjs",
       "browser-window.cjs",
       "browser-toolbar-preload.cjs",
       "browser-toolbar.html",

@@ -10,6 +10,7 @@ const https = require("node:https");
 const path = require("node:path");
 const { TAGS_URL, RELEASES_URL, isNewer, newestTag, dueNow } = require("./update-check.cjs");
 const { createBuiltInBrowser } = require("./browser-window.cjs");
+const { translationWarning } = require("./arch-check.cjs");
 
 const DEFAULT_PORT = Number(process.env.PORT ?? 3737);
 const HOST = "127.0.0.1";
@@ -184,6 +185,16 @@ const askUser = (options) => {
   const withIcon = { icon: windowIcon(), ...options };
   return win && !win.isDestroyed() && win.isVisible() ? dialog.showMessageBox(win, withIcon) : dialog.showMessageBox(withIcon);
 };
+
+// Said at every start while it is true: it is put right once, and until then the app is slow for no visible reason.
+async function warnIfTranslated() {
+  const warning = translationWarning({ platform: process.platform, translated: app.runningUnderARM64Translation, packaged: app.isPackaged });
+  if (!warning) return;
+  console.warn(`${warning.message}. ${warning.detail}`);
+  const buttons = app.isPackaged ? ["Open the download page", "Later"] : ["OK"];
+  const { response } = await askUser({ type: "warning", title: "Anime AI Companion", ...warning, buttons, defaultId: 0, cancelId: buttons.length - 1 });
+  if (app.isPackaged && response === 0) shell.openExternal(RELEASES_URL);
+}
 
 // --- Update notices: notify only. Off until the user agrees (the one request this shell makes on its own, so it says who is contacted first). ---
 const updateFile = () => path.join(app.getPath("userData"), "updates.json");
@@ -494,7 +505,7 @@ async function main() {
   origin = await startServer();
   createTray();
   createWindow();
-  offerUpdateChecks();
+  warnIfTranslated().then(offerUpdateChecks); // one dialog at a time
   app.on("activate", showWindow);
 }
 
