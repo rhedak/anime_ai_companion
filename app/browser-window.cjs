@@ -61,6 +61,7 @@ function createBuiltInBrowser(opts) {
   let paneOpen = false;
   let sessionConfigured = false;
   let statusText = "";
+  let firstLoad = null;
   let lastDownload = null;
   const downloadWaiters = [];
 
@@ -219,7 +220,7 @@ function createBuiltInBrowser(opts) {
     wc.on("did-navigate-in-page", pushBarState);
 
     barView.webContents.loadFile(path.join(__dirname, "browser-toolbar.html"));
-    wc.loadURL("about:blank");
+    firstLoad = wc.loadURL("about:blank").catch(() => {});
   }
 
   function showPane() {
@@ -303,6 +304,8 @@ function createBuiltInBrowser(opts) {
     if (!check.ok) throw new Error(`Refused to open URL: ${check.reason}`);
     showPane();
     const wc = pageView.webContents;
+    // A new pane is still loading about:blank. Navigating now would let that load's end pass for this page's.
+    await firstLoad;
     // Start navigation and resolve on dom-ready or loadURL completion (whichever comes first,
     // capped at 8s) so heavy SPAs like Gemini don't stall waiting for trailing iframes/beacons.
     const loadPromise = wc.loadURL(check.url.href).catch((err) => {
