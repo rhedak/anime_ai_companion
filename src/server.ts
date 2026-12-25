@@ -23,7 +23,7 @@ import { ScriptedProvider } from "./providers/scripted.ts";
 import { CURSOR_EVERYTHING_NOTICE, CURSOR_UNRESTRICTED_TEXT, cursorApprovalMode } from "./providers/cursor-acp.ts";
 import { choosePersona } from "./persona.ts";
 import { basicGreeting } from "../public/script.js";
-import { listOllamaModels, OllamaProvider } from "./providers/ollama.ts";
+import { fixedContext, listOllamaModels, OllamaProvider } from "./providers/ollama.ts";
 import { prettyModel, type Limit } from "./providers/claude-stream.ts";
 import { pickFolder } from "./folder-picker.ts";
 import { InstallError, OPENCODE_PIN, cleanInstallLeftovers, installOpencode, managedOpencode, opencodeAsset, opencodeFolder, opencodeUrl } from "./install-opencode.ts";
@@ -57,7 +57,7 @@ import { createQueueService } from "./queue-service.ts";
 import { createSkillsService } from "./skills-service.ts";
 import type { Say } from "./server-types.ts";
 import { loadUserEffort, resolveEffort, efforts, isEffort, type Effort } from "./claude-settings.ts";
-import { checkProjectDir, cleanName, DEFAULT_NAME, loadSettings, saveSettings, type ProviderName } from "./settings.ts";
+import { checkProjectDir, cleanName, DEFAULT_NAME, loadSettings, OLLAMA_CONTEXTS, saveSettings, type ProviderName } from "./settings.ts";
 import { permissionModes, type Decision, type Mode, type PermissionMode, type PermissionRequest, type Provider, type SessionConfig } from "./providers/types.ts";
 import { dataDir, workspaceDir } from "./paths.ts";
 import { handOff } from "./restart.ts";
@@ -457,6 +457,7 @@ const ollamaBrain = new OllamaProvider({
   host: ollamaHost,
   model: settings.ollamaModel ?? "",
   persona: () => persona(sessionConfig()),
+  contextSize: () => settings.ollamaContext,
   // Models the user vouches for when their Ollama cannot report capabilities: COMPANION_OLLAMA_TOOLS=name,name or all.
   forceTools: (process.env.COMPANION_OLLAMA_TOOLS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   browser: { tools: BROWSER_TOOLS, enabled: () => browser.enabled, callTool: browser.callTool },
@@ -546,6 +547,10 @@ const modeInfo = () => ({
   cannotSeePictures: settings.provider === "ollama" && ollamaBrain.cannotSeePicturesFor(settings.ollamaModel),
   ollamaModels,
   ollamaModel: settings.ollamaModel,
+  // The context menu: the sizes this model was made for, the one in force, and whether the environment has fixed it.
+  ollamaContexts: OLLAMA_CONTEXTS.filter((n) => n <= (ollamaBrain.contextLimitFor(settings.ollamaModel) ?? Infinity)),
+  ollamaContext: ollamaBrain.toolContext,
+  ollamaContextFixed: fixedContext() !== null,
   cursorModels: cursorBrain()?.availableModels ?? [],
   cursorModel: cursorBrain()?.modelId || settings.cursorModel,
   opencodeModels: opencodeBrain()?.availableModels ?? [],
@@ -807,6 +812,15 @@ async function changeEffort(value: Effort | "default", say: Say): Promise<void> 
   settings.effort = value;
   await saveSettings(settingsPath, settings);
   provider.configure(sessionConfig()); // restarts claude with --effort; the conversation carries on
+  broadcast(modeInfo());
+}
+
+/** Takes effect with her next request; Ollama loads the model again when the size changes. */
+async function changeOllamaContext(value: number, say: Say): Promise<void> {
+  const blocked = cannotChange();
+  if (blocked) return say(blocked);
+  settings.ollamaContext = value;
+  await saveSettings(settingsPath, settings);
   broadcast(modeInfo());
 }
 
@@ -2294,6 +2308,9 @@ wss.on("connection", (ws) => {
       stopWork((text) => ws.send(JSON.stringify({ type: "notice", text })));
     } else if (msg.type === "effort" && (msg.value === "default" || isEffort(msg.value))) {
       await changeEffort(msg.value, (text) => ws.send(JSON.stringify({ type: "notice", text })));
+    } else if (msg.type === "ollama-context" && OLLAMA_CONTEXTS.includes(msg.value)) {
+      await changeOllamaContext(msg.value, (text) => ws.send(JSON.stringify({ type: "notice", text })));
+      ws.send(JSON.stringify(modeInfo())); // puts the old size back if the change was refused
     } else if (msg.type === "claude-setup" && typeof msg.value === "boolean") {
       if (remote && msg.value) return ws.send(JSON.stringify({ type: "notice", text: remoteRefusal }));
       changeClaudeSetup(msg.value, (text) => ws.send(JSON.stringify({ type: "notice", text })));

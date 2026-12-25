@@ -353,6 +353,33 @@ test("tool support: Ollama's own report wins; without one a known family counts,
   }
 });
 
+test("tool requests ask for the context the user picked, never more than the model takes", async () => {
+  const bodies: any[] = [];
+  const server = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    if (req.url === "/api/show") return void res.end(JSON.stringify({ capabilities: ["completion", "tools"], model_info: { "qwen3.context_length": 40000 } }));
+    bodies.push(JSON.parse(raw));
+    res.end(JSON.stringify({ message: { role: "assistant", content: "ok" }, done: true }) + "\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    let picked = 32768;
+    const host = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const provider = new OllamaProvider({ host, model: "m", persona: () => "p", contextSize: () => picked });
+    provider.configure({ model: "m", mode: "work", cwd: process.cwd(), permissionMode: "manual", allowedTools: [], claudeSetup: false, claudeSkills: false, claudeChrome: false, effort: null });
+    await provider.checkTools();
+    assert.equal(provider.contextLimitFor("m"), 40000);
+    const say = () => new Promise<void>((resolve) => provider.send("hi", (e) => void (e.type === "done" && resolve())));
+    await say();
+    picked = 131072;
+    await say();
+    assert.deepEqual(bodies.map((b) => b.options.num_ctx), [32768, 40000]);
+  } finally {
+    server.close();
+  }
+});
+
 test("the provider learns from /api/show whether a model can see pictures, and says nothing when it cannot tell", async () => {
   const shows: Record<string, any> = { seer: { capabilities: ["completion", "tools", "vision"] }, blind: { capabilities: ["completion", "tools"] }, old: {} };
   const server = createServer(async (req, res) => {

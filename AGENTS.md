@@ -299,6 +299,7 @@ tool calls. Ollama only runs the model, so the tools and the call loop are ours:
 - Keep the turn cap (`MAX_TOOL_ROUNDS`), the result and file size caps, and the experimental warning in
   the README, the site and the work-mode notice: how well a local model uses tools is the user's own
   responsibility, and the app does not vouch for any model.
+- The context size asked of Ollama with tools (`num_ctx`) is the user's pick (`ollamaContext` in settings, the menu in work mode), capped at the model's own limit from `/api/show`; `COMPANION_OLLAMA_CTX` wins and locks the menu.
 - A history with a tool call but no answer to it is invalid for Ollama; keep `trimHistory` and the stop
   handling dropping such calls.
 - With Ollama as the brain and no model named, the first installed one is used (`refreshOllamaModels`, in memory). A message that cannot be

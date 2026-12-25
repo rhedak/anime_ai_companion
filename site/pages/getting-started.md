@@ -59,7 +59,7 @@ Everything has a default. Set these as environment variables when you start the 
 | `COMPANION_ANTIGRAVITY_MODEL` | Antigravity's default | model id for Antigravity (`agy acp`) |
 | `OLLAMA_HOST` | `http://127.0.0.1:11434` | where Ollama is listening |
 | `COMPANION_OLLAMA_TOOLS` | unset | model names (comma separated) or `all` that you vouch can use tools, when your Ollama cannot report it |
-| `COMPANION_OLLAMA_CTX` | `16384` | context size asked of Ollama in work mode with tools |
+| `COMPANION_OLLAMA_CTX` | the context menu, else `16384` | context size asked of Ollama in work mode with tools; set it to fix one and lock the menu |
 | `OLLAMA_MODEL` | first installed | model to use with Ollama. A model you name here is saved to `data/settings.json` like a pick in the menu; the first-installed default is only used, never saved |
 | `COMPANION_PRESET` | `risa` | starting character (any preset of the creator) |
 | `CREATOR_SRC` | `../anime-character-creator/ts/src` | the creator's TypeScript folder (its `ts/src`), which draws her |

@@ -21,6 +21,8 @@ export interface OllamaOptions {
   persona: () => string;
   /** Models to treat as tool-capable without asking Ollama (an old Ollama cannot say), or "all". */
   forceTools?: string[];
+  /** The context size the user picked for tool work, read for every request. COMPANION_OLLAMA_CTX wins over it. */
+  contextSize?: () => number;
   /** Optional built-in Electron browser tools (available in work mode when /browser on is active). */
   browser?: OllamaBrowserBridge;
 }
@@ -40,7 +42,9 @@ const MAX_HISTORY = 40;
 /** A model that keeps calling tools is stopped after this many rounds of them in one reply. */
 export const MAX_TOOL_ROUNDS = 12;
 /** Ollama's default context window is small and tool results fill it fast. */
-const toolContext = () => Number(process.env.COMPANION_OLLAMA_CTX) || 16384;
+const DEFAULT_CONTEXT = 16384;
+/** COMPANION_OLLAMA_CTX, when it names a size: it then fixes the context, whatever the page says. */
+export const fixedContext = (): number | null => Number(process.env.COMPANION_OLLAMA_CTX) || null;
 
 /** Families that are known to take tool calls, for an Ollama too old to report a model's capabilities. */
 const TOOL_FAMILIES = /^(qwen2\.5|qwen3|llama3\.[123]|llama4|mistral-nemo|mistral-small|mistral-large|command-r|granite3|hermes3|firefunction|devstral|gpt-oss|functiongemma|smollm3|phi4-mini)/i;
@@ -61,6 +65,24 @@ export async function ollamaSupportsTools(host: string, model: string, forced: s
 export async function ollamaSupportsVision(host: string, model: string): Promise<boolean | null> {
   const capabilities = await ollamaCapabilities(host, model);
   return capabilities ? capabilities.includes("vision") : null;
+}
+
+/** The largest context a model was made for (`model_info.<family>.context_length` of /api/show), else null. */
+export async function ollamaContextLimit(host: string, model: string): Promise<number | null> {
+  try {
+    const res = await fetch(`${host.replace(/\/+$/, "")}/api/show`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model }),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) return null;
+    const info: Record<string, unknown> = ((await res.json()) as any)?.model_info ?? {};
+    const key = Object.keys(info).find((k) => k.endsWith(".context_length"));
+    return key && Number(info[key]) > 0 ? Number(info[key]) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** What Ollama says a model can do (`capabilities` of /api/show): the list, null for an Ollama that does not say, undefined when it cannot be asked. */
@@ -141,6 +163,8 @@ export class OllamaProvider implements Provider {
   /** Exact calls the user allowed for the rest of this conversation. */
   private readonly allowedCalls = new Set<string>();
   private visionCapable: boolean | null = null;
+  private contextMax: number | null = null;
+  private readonly contextSize: () => number;
 
   constructor(opts: OllamaOptions) {
     this.host = opts.host.replace(/\/+$/, "");
@@ -148,6 +172,7 @@ export class OllamaProvider implements Provider {
     this.persona = opts.persona;
     this.forceTools = opts.forceTools ?? [];
     this.browser = opts.browser;
+    this.contextSize = opts.contextSize ?? (() => DEFAULT_CONTEXT);
   }
 
   get name(): string {
@@ -176,11 +201,24 @@ export class OllamaProvider implements Provider {
     return this.visionCapable === false && this.checkedModel === (model ?? "");
   }
 
+  /** The model's largest context, once Ollama has been asked about that very model. */
+  contextLimitFor(model: string | null | undefined): number | null {
+    return this.checkedModel === (model ?? "") ? this.contextMax : null;
+  }
+
+  /** The context asked for with the next tool request: never more than the model was made for, unless the environment says so. */
+  get toolContext(): number {
+    return fixedContext() ?? Math.min(this.contextSize(), this.contextMax ?? Infinity);
+  }
+
   /** Asks Ollama whether the current model takes tool calls, and tells the listener if the answer changed. */
   async checkTools(): Promise<boolean | null> {
     const model = this.model;
-    const [result, vision] = model ? await Promise.all([ollamaSupportsTools(this.host, model, this.forceTools), ollamaSupportsVision(this.host, model)]) : [null, null];
-    if (model === this.model && (result !== this.toolCapable || vision !== this.visionCapable)) {
+    const [result, vision, limit] = model
+      ? await Promise.all([ollamaSupportsTools(this.host, model, this.forceTools), ollamaSupportsVision(this.host, model), ollamaContextLimit(this.host, model)])
+      : [null, null, null];
+    if (model === this.model && (result !== this.toolCapable || vision !== this.visionCapable || limit !== this.contextMax)) {
+      this.contextMax = limit;
       this.toolCapable = result;
       this.visionCapable = vision;
       this.checkedModel = model;
@@ -227,6 +265,7 @@ export class OllamaProvider implements Provider {
         // Forgotten, not announced: the page is sent the new model's answer once Ollama has given it (checkTools), not an empty one in between.
         this.toolCapable = null;
         this.visionCapable = null;
+        this.contextMax = null;
         this.checkedModel = "";
       }
     }
@@ -318,7 +357,7 @@ export class OllamaProvider implements Provider {
             model: this.model,
             messages: [{ role: "system", content: system }, ...trimHistory(this.history), sent, ...added],
             stream: true,
-            ...(tools ? { tools, options: { num_ctx: toolContext() } } : {}),
+            ...(tools ? { tools, options: { num_ctx: this.toolContext } } : {}),
           }),
           signal: controller.signal,
         });

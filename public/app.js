@@ -701,6 +701,12 @@ const menuDescriptions = {
     everything: "Every tool runs without a card; she keeps going until done. Resets to Ask next start",
   },
 };
+menuDescriptions["ollama-context"] = {
+  16384: "The default; lightest on memory",
+  32768: "Longer pages and more steps",
+  65536: "Needs a good deal of memory",
+  131072: "For large machines; slow if it does not fit on the GPU",
+};
 menuDescriptions.effort = {
   default: "Follow your own Claude Code settings",
   low: "Fastest and lightest on your limits",
@@ -802,6 +808,7 @@ function makeMenu(select, title) {
 }
 const providerMenu = makeMenu($("provider"), "Brain");
 const ollamaMenu = makeMenu($("ollama-model"), "Ollama model");
+const contextMenu = makeMenu($("ollama-context"), "Context size (work mode)");
 const cursorMenu = makeMenu($("cursor-model"), "Grok Build (previously Cursor) model");
 const opencodeMenu = makeMenu($("opencode-model"), "opencode model");
 const antigravityMenu = makeMenu($("antigravity-model"), "Antigravity model");
@@ -816,6 +823,8 @@ function renderBrain() {
   const opencode = state.provider === "opencode";
   const antigravity = state.provider === "antigravity";
   ollamaMenu.hidden = !ollama;
+  // The size only goes with tool requests, so the menu shows where it does something.
+  contextMenu.hidden = !ollama || state.mode !== "work" || !state.canUseTools;
   cursorMenu.hidden = !cursor;
   opencodeMenu.hidden = !opencode;
   antigravityMenu.hidden = !antigravity;
@@ -831,6 +840,11 @@ function renderBrain() {
       ...(models.length ? models : [state.ollamaModel ?? "(no models found)"]).map((m) => new Option(m, m, false, m === state.ollamaModel)),
     );
     picker.disabled = models.length === 0;
+    // A size from COMPANION_OLLAMA_CTX (or above the model's limit) may not be in the list; it is still shown.
+    const inForce = state.ollamaContext ?? 16384;
+    const sizes = [...new Set([...(state.ollamaContexts ?? []), inForce])].sort((x, y) => x - y);
+    $("ollama-context").replaceChildren(...sizes.map((n) => new Option(`${Math.round(n / 1024)}k context`, String(n), false, n === inForce)));
+    $("ollama-context").disabled = Boolean(state.ollamaContextFixed);
   }
   if (cursor) {
     const models = state.cursorModels ?? [];
@@ -2082,6 +2096,9 @@ $("effort").addEventListener("change", () => {
 $("permission-mode").addEventListener("change", () => {
   ws?.send(JSON.stringify({ type: "permission-mode", value: $("permission-mode").value }));
   renderMode(); // snaps back to the server's answer if it refuses
+});
+$("ollama-context").addEventListener("change", () => {
+  ws?.send(JSON.stringify({ type: "ollama-context", value: Number($("ollama-context").value) }));
 });
 $("ollama-model").addEventListener("change", () => {
   ws?.send(JSON.stringify({ type: "provider", provider: "ollama", model: $("ollama-model").value }));

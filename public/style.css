@@ -226,7 +226,7 @@ form.composer { margin: 8px 14px 6px; padding: 10px 10px 8px; border-radius: var
 form.composer:focus-within { border-color: var(--focus); }
 .composer textarea { resize: none; max-height: 180px; padding: 4px 6px; border: 0; background: none; outline: none; }
 .composer-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px; }
-.composer-right { display: flex; align-items: center; gap: 4px; }
+.composer-right { display: flex; flex: 1; min-width: 0; justify-content: flex-end; align-items: flex-end; gap: 4px; }
 .attachments { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 2px; }
 .attachments .thumb { position: relative; }
 .attachments img { display: block; height: 56px; max-width: 96px; object-fit: cover; border-radius: var(--radius-sm); border: 1px solid var(--line); }
@@ -234,9 +234,10 @@ form.composer:focus-within { border-color: var(--focus); }
 .drop-target { outline: 2px dashed var(--accent); outline-offset: -6px; }
 
 /* ---- popover menus (mirror the hidden <select>s) ---- */
-.menus { display: flex; align-items: center; gap: 2px; }
-.menu { position: relative; }
-.menu > button { white-space: nowrap; display: flex; align-items: center; gap: 4px; padding: 5px 9px; border-radius: var(--radius-md); background: none; color: var(--muted); font-size: var(--font-size-small); }
+.menus { display: flex; flex: 1; min-width: 0; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 2px; }
+.menu { position: relative; min-width: 0; }
+.menu > button > span { overflow: hidden; text-overflow: ellipsis; }
+.menu > button { max-width: 100%; white-space: nowrap; display: flex; align-items: center; gap: 4px; padding: 5px 9px; border-radius: var(--radius-md); background: none; color: var(--muted); font-size: var(--font-size-small); }
 .menu > button:hover:not(:disabled), .menu > button[aria-expanded="true"] { background: var(--hover); color: var(--text); }
 .menu > button svg { opacity: .7; }
 .menu-pop { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 5; min-width: 260px; max-width: calc(100vw - 16px); max-height: min(60vh, 460px); overflow-y: auto; overscroll-behavior: contain; padding: 6px; border-radius: var(--radius-lg); background: var(--popover); border: 1px solid var(--line); box-shadow: var(--shadow); }

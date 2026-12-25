@@ -16,6 +16,8 @@ export interface Settings {
   provider: ProviderName;
   /** Model used when the provider is Ollama. */
   ollamaModel: string | null;
+  /** How much context Ollama is asked for when she works with tools, in tokens (one of OLLAMA_CONTEXTS). */
+  ollamaContext: number;
   /** Model id from the Grok Build (previously Cursor) agent's catalog. Null until the first session picks one. */
   cursorModel: string | null;
   /** Model id from opencode's catalog, `provider/model`. Null means the free `opencode/big-pickle` (src/providers/opencode-acp.ts), not opencode's own default. */
@@ -53,9 +55,13 @@ export interface Settings {
 
 export const DEFAULT_NAME = "Risa";
 
+/** The context sizes the page offers for tool work with Ollama; the first is the default. */
+export const OLLAMA_CONTEXTS = [16384, 32768, 65536, 131072];
+
 const defaults = (): Settings => ({
   provider: "claude",
   ollamaModel: null,
+  ollamaContext: OLLAMA_CONTEXTS[0],
   cursorModel: null,
   opencodeModel: null,
   antigravityModel: null,
@@ -103,6 +109,7 @@ export async function loadSettings(path: string): Promise<Settings> {
   settings.studioServer = checkPath(settings.studioServer);
   settings.studioBudgetUsd = typeof settings.studioBudgetUsd === "number" && settings.studioBudgetUsd >= 0.5 && settings.studioBudgetUsd <= 200 ? settings.studioBudgetUsd : 5;
   if (settings.effort !== "default" && !isEffort(settings.effort)) settings.effort = "default";
+  if (!OLLAMA_CONTEXTS.includes(settings.ollamaContext)) settings.ollamaContext = OLLAMA_CONTEXTS[0];
   if (!isMemorySaving(settings.memorySaving)) settings.memorySaving = "ask";
   settings.claudeSkills = typeof saved.claudeSkills === "boolean" ? saved.claudeSkills : true;
   if (process.env.COMPANION_MODEL) settings.chatModel = process.env.COMPANION_MODEL;
@@ -134,9 +141,9 @@ export async function saveSettings(path: string, settings: Settings): Promise<vo
   } catch {
     // first save
   }
-  const { provider, ollamaModel, cursorModel, opencodeModel, antigravityModel, projectDir, effort, name, nameSet, framePack, studioBackend, studioBudgetUsd, studioLocalBackend, studioPython, studioServer, memorySaving, claudeSkills } = settings;
+  const { provider, ollamaModel, ollamaContext, cursorModel, opencodeModel, antigravityModel, projectDir, effort, name, nameSet, framePack, studioBackend, studioBudgetUsd, studioLocalBackend, studioPython, studioServer, memorySaving, claudeSkills } = settings;
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, JSON.stringify({ ...existing, provider, ollamaModel, cursorModel, opencodeModel, antigravityModel, projectDir, effort, name, nameSet, framePack, studioBackend, studioBudgetUsd, studioLocalBackend, studioPython, studioServer, memorySaving, claudeSkills }, null, 2));
+  await writeFile(path, JSON.stringify({ ...existing, provider, ollamaModel, ollamaContext, cursorModel, opencodeModel, antigravityModel, projectDir, effort, name, nameSet, framePack, studioBackend, studioBudgetUsd, studioLocalBackend, studioPython, studioServer, memorySaving, claudeSkills }, null, 2));
 }
 
 /**

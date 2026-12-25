@@ -107,8 +107,10 @@ allowed to ask), and **Plan** offers reading and searching only. Reading and sea
 the other brains. Nothing outside the project folder can be read or
 written through her tools, but an approved `bash` command can do anything your user can. The app does not test, rate or vouch
 for any local model: work done through one is at your own risk, so keep the project under git and check the result. She stops
-after 12 tool steps in a row. Ollama's default context window is small, so tool work asks for 16384 tokens (change it with
-`COMPANION_OLLAMA_CTX`); a big model with a big window needs the memory for it. If your Ollama is too old to report capabilities
+after 12 tool steps in a row. Ollama's default context window is small, so tool work asks for 16384 tokens. In work mode the
+**context** menu beside the model offers 32k, 64k and 128k, up to what the model was made for; it takes effect with your next
+message and is remembered (`COMPANION_OLLAMA_CTX` fixes a size instead). A bigger window needs more memory and can be much
+slower when the model no longer fits on the graphics card. If your Ollama is too old to report capabilities
 and the model is not a known family, vouch for it with `COMPANION_OLLAMA_TOOLS=<model name>` (or `all`).
 
 ## Using your Claude account
