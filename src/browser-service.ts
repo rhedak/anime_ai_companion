@@ -165,7 +165,7 @@ export const BROWSER_TOOLS: readonly McpToolDef[] = [
   },
   {
     name: "browser_download",
-    description: "Wait for a file download triggered on the page and return its saved path inside the browser downloads folder.",
+    description: "Wait for a download and return its saved path. It does not start one: click the page's download button or icon first.",
     inputSchema: {
       type: "object",
       properties: { waitMs: { type: "number", description: "How long to wait in milliseconds (default 15000)." } },
@@ -273,6 +273,10 @@ interface Seen {
 const MAX_BATCH = 10;
 const SHOWN_ELEMENTS = 60;
 const SHOWN_TEXT = 1500;
+/** What to try when nothing downloaded: a model waits for a download it never started, or cannot see the button. */
+const DOWNLOAD_HINT =
+  "This tool only waits. Click the page's download button or icon first. If you see none, open the panel or menu that holds it (a sliders, settings or '...' button, often at the top right), then look again with browser_find.";
+
 /** The actions after which the reply also says what the page shows now. */
 const CHANGES_PAGE = new Set(["browser_open", "browser_click", "browser_type", "browser_key", "browser_scroll", "browser_upload", "browser_wait"]);
 
@@ -635,7 +639,9 @@ export function createBrowserService(deps: BrowserServiceDeps) {
           if (!(await ensureSessionAllowed("Download from built-in browser", currentOrigin ? { site: currentOrigin } : {}))) {
             return { content: [{ type: "text", text: "User denied built-in browser access." }], isError: true };
           }
-          const res = await transport.call("download", { waitMs: args.waitMs });
+          const res = await transport.call("download", { waitMs: args.waitMs }).catch((err: unknown) => {
+            throw new Error(`${err instanceof Error ? err.message : err} ${DOWNLOAD_HINT}`);
+          });
           return { content: [{ type: "text", text: `Downloaded ${res.filename} (${res.bytes} bytes) to ${res.path}` }] };
         }
         case "browser_wait": {
