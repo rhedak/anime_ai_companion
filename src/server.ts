@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
-import { existsSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { welcomeText } from "./welcome.ts";
 import { readFile, mkdir, stat, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -1069,7 +1069,7 @@ function remoteGate(name: string, args: string): { gate: "never" } | { gate: "as
   if (name === "restart") return { gate: "never" }; // it stops and starts the server on this computer
   if (name === "setup") return a === "on" ? { gate: "never" } : null;
   if (name === "chrome") return a === "on" ? { gate: "never" } : null; // it drives the browser on this computer
-  if (name === "browser") return a === "on" || a === "forget" || a === "show" || a === "hide" || a === "close" ? { gate: "never" } : null; // built-in browser stays on the computer
+  if (name === "browser") return a === "on" || a === "forget" || a === "show" || a === "hide" || a === "close" || a.startsWith("timing") ? { gate: "never" } : null; // built-in browser stays on the computer
   if (name === "memory") return a === "auto" ? { gate: "ask", label: "save notes about you without asking" } : null; // saving notes without asking loosens a card
   if (name === "permissions" && Object.hasOwn(permissionNames, a) && askableMode(permissionNames[a])) return { gate: "ask", label: `turn on ${modeWords[permissionNames[a]]}`, mode: permissionNames[a] };
   return null;
@@ -1515,7 +1515,7 @@ const slashCommands: Record<
     },
   },
   browser: {
-    help: "work mode (desktop app): let her use the app's own built-in browser pane: /browser on | off | show | hide | forget",
+    help: "work mode (desktop app): let her use the app's own built-in browser pane: /browser on | off | show | hide | forget | timing on",
     run: async ({ args, say }) => {
       const wanted = args.trim().toLowerCase();
       if (wanted === "on" || wanted === "off") return changeBuiltInBrowser(wanted === "on", say);
@@ -1535,7 +1535,11 @@ const slashCommands: Record<
         return say("Cleared all cookies and sign-ins in the built-in browser.");
       }
       if (!browser.available) return say("The built-in browser is only available in the desktop app.");
-      say(`Built-in browser is ${browser.enabled ? "on" : "off"} in work mode. Use /browser on | off | show | hide | forget`);
+      if (wanted === "timing on" || wanted === "timing off") {
+        browser.timing.set(wanted === "timing on");
+        return say(browser.timing.on ? "Browser timing is on: after each reply that uses the browser, she says where the time went (also kept in data/browser-timing.log). Off again at the next start." : "Browser timing is off.");
+      }
+      say(`Built-in browser is ${browser.enabled ? "on" : "off"} in work mode. Use /browser on | off | show | hide | forget | timing on | timing off`);
     },
   },
   story: {
@@ -1997,6 +2001,19 @@ const queue = createQueueService({
 
 // --- a turn, from the message to the saved reply: see turn-service.ts ---
 const turns = createTurnService({
+  timeReply: () => {
+    const end = browser.timing.begin();
+    return () => {
+      const report = end();
+      if (!report) return;
+      broadcast({ type: "notice", text: report });
+      try {
+        appendFileSync(join(dataDir, "browser-timing.log"), `${new Date().toISOString()} ${settings.provider}\n${report}\n\n`);
+      } catch (err) {
+        console.error("could not write the browser timing:", err);
+      }
+    };
+  },
   provider: () => provider,
   brain: () => settings.provider,
   avatar,

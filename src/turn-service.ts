@@ -21,6 +21,8 @@ import type { ShownRecord, Transcript } from "./transcript.ts";
 
 /** What a turn needs from the server around it. */
 export interface TurnDeps {
+  /** A reply begins; the returned function says it has ended (the built-in browser's timing). */
+  timeReply?: () => () => void;
   provider(): Provider;
   /** The brain's name in settings ("claude", "ollama", …). */
   brain(): string;
@@ -215,6 +217,7 @@ export function createTurnService(deps: TurnDeps) {
     const applyMemory = deps.memory.makeApplier();
     const applyPersona = deps.persona.makeApplier();
     const applyStudio = deps.studio.makeApplier();
+    const replyEnded = deps.timeReply?.();
 
     return (event) => {
       if (event.type === "delta") {
@@ -246,6 +249,7 @@ export function createTurnService(deps: TurnDeps) {
         deps.account.model = event.name;
         deps.broadcast(deps.meterInfo());
       } else {
+        replyEnded?.();
         deps.pendingPermissions.clear();
         applyNewTags(reply);
         applyMemory(reply);

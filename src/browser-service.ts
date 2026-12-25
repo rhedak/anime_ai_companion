@@ -4,6 +4,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import sharp from "sharp";
 import type { Decision, Mode, PermissionRequest } from "./providers/types.ts";
+import { createBrowserTiming } from "./browser-timing.ts";
 import { startBrowserMcpServer, type BrowserMcpServer, type McpToolDef, type McpToolResult } from "./browser-mcp.ts";
 
 const require = createRequire(import.meta.url);
@@ -391,6 +392,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   let seen: Seen | null = null;
   /** Raised by abort(), so that a batch stops between two of its actions. */
   let stops = 0;
+  const timing = createBrowserTiming();
 
   function clearGrants(): void {
     sessionAllowed = false;
@@ -399,14 +401,15 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   async function ensureSessionAllowed(summary: string, input: Record<string, unknown>): Promise<boolean> {
     if (sessionAllowed) return true;
     if (!deps.askPermission) return true;
-    const decision = await deps.askPermission({
+    const ask = deps.askPermission;
+    const decision = await timing.asking(() => ask({
       id: `browser-${crypto.randomUUID()}`,
       tool: "Built-in Browser",
       summary,
       input,
       description:
         "Allow once for this step, or Allow for this session to let her use the built-in browser without asking again (resets when the app restarts).",
-    });
+    }));
     if (decision === "deny") return false;
     if (decision === "allow-session") sessionAllowed = true;
     return true;
@@ -479,7 +482,12 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     return isError ? { content, isError } : { content };
   }
 
-  async function callTool(name: string, args: Record<string, unknown>): Promise<McpToolResult> {
+  function callTool(name: string, args: Record<string, unknown>): Promise<McpToolResult> {
+    const batch = name === "browser_batch" && Array.isArray(args.actions) ? args.actions.map((a: any) => String(a?.tool ?? "").replace(/^browser_/, "")).slice(0, MAX_BATCH) : null;
+    return timing.call(batch ? `${name} (${batch.join(", ")})` : name, () => answerTool(name, args));
+  }
+
+  async function answerTool(name: string, args: Record<string, unknown>): Promise<McpToolResult> {
     if (name === "browser_batch") {
       if (!transport || !enabled || deps.mode() !== "work") return runTool(name, args);
       return runBatch(args.actions);
@@ -716,6 +724,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     get paneOpen(): boolean {
       return paneOpen;
     },
+    timing,
     get mcpConfigPath(): string | null {
       return enabled && deps.mode() === "work" ? configPath : null;
     },
