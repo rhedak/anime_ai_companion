@@ -93,7 +93,20 @@ export type WorkNeed = "browser" | "files" | "commands";
 const ASKING = /^(?:(?:(?:can|could|would|will) you|i (?:want|need) you to|i'd like you to|let'?s|lets|go ahead and)\s+)?(?:please\s+)?/;
 const URL_LIKE = /\bhttps?:\/\/\S+|\bwww\.\S+|\b[a-z0-9-]+\.(?:com|org|net|io|dev|ai|app|de)\b/;
 
+/** Sites that make pictures. Naming one in an order for a picture means the built-in browser, not the pack studio. */
+const PICTURE_SITE = "(?:grok(?!\\s+build)|gemini|chat ?gpt|midjourney|google flow|nano ?banana|sora)";
+/** Words that mean the pack studio: such a message goes to her as it is, and she decides (the studio's note says how). */
+const STUDIO_WORDS = /\b(?:studio|(?:picture|outfit) pack|pack)\b/;
+
 const WORK_ASKS: [WorkNeed, RegExp][] = [
+  ["browser", new RegExp(`^(?:open|visit|go to|start|bring up)\\s+(?:up\\s+)?${PICTURE_SITE}\\b`)],
+  [
+    "browser",
+    new RegExp(
+      // An order to make or edit, that names a site and a picture (or says to draw).
+      `^(?=(?:make|draw|paint|illustrate|create|generate|edit|use|ask|have|get|try)\\b)(?=.*\\b${PICTURE_SITE}\\b)(?=.*\\b(?:draw|paint|illustrate|pictures?|images?|illustrations?|drawings?|artwork|art|photos?|portraits?|wallpaper|poster)\\b)`,
+    ),
+  ],
   ["browser", /^(?:open|start|launch|use|bring up)\b.{0,30}\bbrowser\b/],
   ["browser", new RegExp(`^(?:open|visit|go to|browse(?: to)?|navigate to|load|check out|look at)\\b.{0,30}(?:${URL_LIKE.source})`)],
   ["browser", /^(?:search|browse|look up|google)\b.{0,60}\b(?:the web|online|the internet|in the browser)\b/],
@@ -106,5 +119,6 @@ export function workRequest(user: string): WorkNeed | null {
   const text = normalise(user);
   if (!text || text.startsWith("/") || text.startsWith("!")) return null;
   const rest = text.replace(ASKING, "");
+  if (STUDIO_WORDS.test(rest) && new RegExp(`\\b${PICTURE_SITE}\\b`).test(rest)) return null;
   return WORK_ASKS.find(([, asks]) => asks.test(rest))?.[0] ?? null;
 }

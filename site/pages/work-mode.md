@@ -12,7 +12,7 @@ regular Claude Code session. She asks first.
 ## Asking from chat mode
 
 She has no tools in chat mode. When a message there clearly asks for them ("open example.com", "fix the bug in my code",
-"run the tests"), the app holds it and asks: switch to work mode and send it there, send it in chat as it is, or don't
+"run the tests", "make a picture of a cat on Grok"), the app holds it and asks: switch to work mode and send it there, send it in chat as it is, or don't
 send it. It never switches by itself. The browser question only appears in the desktop app.
 
 ## Approvals

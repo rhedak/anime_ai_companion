@@ -71,6 +71,11 @@ test("a request for her tools is recognised, so chat mode can offer work mode", 
     ["run the tests", "commands"],
     ["fix the bug in my code", "files"],
     ["could you please create a file called notes.txt", "files"],
+    ["use grok to make a 9:16 picture of the girl in ref.png drinking punch at a market", "browser"],
+    ["can you draw a snowy village with gemini?", "browser"],
+    ["please make me an image of a cat on ChatGPT", "browser"],
+    ["ask Gemini to edit this photo", "browser"],
+    ["open grok", "browser"],
   ] as const) assert.equal(workRequest(text), need, text);
 });
 
@@ -85,5 +90,10 @@ test("talk about files and browsers is not a request for them", () => {
     "let's play tennis",
     "open up about your feelings",
     "/work ~/project",
+    "do you think grok draws better pictures than gemini?",
+    "I made a picture with grok yesterday",
+    "draw me a picture",
+    "make a new outfit pack with grok in the studio",
+    "use grok build to fix it",
   ]) assert.equal(workRequest(text), null, text);
 });

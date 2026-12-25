@@ -46,7 +46,7 @@ const APP_SKILLS = loadAppSkills();
 export const BROWSER_TOOLS: readonly McpToolDef[] = [
   {
     name: "browser_skill",
-    description: `Read the step-by-step instructions that come with this app for a common task, before you do it. Skills: ${APP_SKILLS.map((s) => `${s.name}: ${s.description}`).join(" ")}`,
+    description: `Read the step-by-step instructions that come with this app for a common task, before you do it. They are for websites in the built-in browser: a new picture pack of yourself is the pack studio's instead (chat mode, /studio); if you cannot tell which the user means, ask. Skills: ${APP_SKILLS.map((s) => `${s.name}: ${s.description}`).join(" ")}`,
     inputSchema: {
       type: "object",
       properties: { name: { type: "string", enum: APP_SKILLS.map((s) => s.name) } },
