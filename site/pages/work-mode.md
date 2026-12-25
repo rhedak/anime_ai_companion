@@ -97,6 +97,11 @@ actions in one go, so a task takes fewer replies.
 
 Some sites refuse embedded browsers or forbid automated use in their terms: that is between you and the site.
 
+**Skills that come with the app.** For some common tasks she can look up written steps before she starts, so that a small local model
+has them too. The first is making or editing a picture on [Grok Imagine](https://grok.com/imagine) with your own account (ask for a
+picture "on Grok"). It uses your Grok allowance, and a site's terms may not allow automated use. A small model may still miss a
+step, so check what she made.
+
 ## Helpers running in the background
 
 Claude Code can start helpers (subagents) that keep working after her reply ends. While any are running, a line above the

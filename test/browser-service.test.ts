@@ -331,6 +331,15 @@ describe("browser-service: page updates, find and batch", () => {
     });
   });
 
+  it("gives the steps of a skill that ships with the app", async () => {
+    await withPage(async ({ svc, calls }) => {
+      assert.match(textOf(await svc.callTool("browser_skill", { name: "grok-image" })), /browser_open/);
+      assert.equal((await svc.callTool("browser_skill", { name: "../secrets" })).isError, true);
+      assert.deepEqual(calls, []);
+      assert.equal(isBuiltInBrowserTool("mcp__anaico-browser__browser_skill"), true);
+    });
+  });
+
   it("lets the new tools through to their own card", () => {
     assert.equal(isBuiltInBrowserTool("mcp__anaico-browser__browser_batch"), true);
     assert.equal(isBuiltInBrowserTool("mcp__anaico-browser__browser_find"), true);

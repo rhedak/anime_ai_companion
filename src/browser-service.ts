@@ -6,6 +6,7 @@ import sharp from "sharp";
 import type { Decision, Mode, PermissionRequest } from "./providers/types.ts";
 import { createBrowserTiming } from "./browser-timing.ts";
 import { startBrowserMcpServer, type BrowserMcpServer, type McpToolDef, type McpToolResult } from "./browser-mcp.ts";
+import { loadAppSkills } from "./app-skills.ts";
 
 const require = createRequire(import.meta.url);
 const { checkUrlWithDns } = require("./browser-guard.cjs") as {
@@ -37,10 +38,21 @@ export function acpMcpServers(endpoint?: { name: string; url: string; token: str
  */
 export function isBuiltInBrowserTool(tool: string, summary = ""): boolean {
   const hay = `${tool} ${summary}`;
-  return /(?:^|[\s/:._-])anaico-browser[\s/:._-]+browser_(?:open|read|find|batch|click|type|key|scroll|screenshot|upload|download|ask_user|wait)\b/i.test(hay);
+  return /(?:^|[\s/:._-])anaico-browser[\s/:._-]+browser_(?:open|read|find|batch|click|type|key|scroll|screenshot|upload|download|ask_user|wait|skill)\b/i.test(hay);
 }
 
+const APP_SKILLS = loadAppSkills();
+
 export const BROWSER_TOOLS: readonly McpToolDef[] = [
+  {
+    name: "browser_skill",
+    description: `Read the step-by-step instructions that come with this app for a common task, before you do it. Skills: ${APP_SKILLS.map((s) => `${s.name}: ${s.description}`).join(" ")}`,
+    inputSchema: {
+      type: "object",
+      properties: { name: { type: "string", enum: APP_SKILLS.map((s) => s.name) } },
+      required: ["name"],
+    },
+  },
   {
     name: "browser_open",
     description: "Open a public http/https URL in the built-in browser window. Localhost and private network addresses are blocked. Returns what is on the page.",
@@ -533,6 +545,11 @@ export function createBrowserService(deps: BrowserServiceDeps) {
     }
     try {
       switch (name) {
+        case "browser_skill": {
+          // The app's own text: nothing on any page is touched or shown, so it needs no card.
+          const skill = APP_SKILLS.find((s) => s.name === args.name);
+          return skill ? { content: [{ type: "text", text: skill.body }] } : failed(`No skill called ${String(args.name)}. Skills: ${APP_SKILLS.map((s) => s.name).join(", ")}.`);
+        }
         case "browser_open": {
           const url = typeof args.url === "string" ? args.url.trim() : "";
           const check = await checkUrlWithDns(url);
