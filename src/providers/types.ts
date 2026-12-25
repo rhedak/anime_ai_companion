@@ -17,7 +17,7 @@ export type Decision = "allow" | "allow-session" | "deny";
 
 export type ProviderEvent =
   | { type: "delta"; text: string }
-  | { type: "tool"; id: string; name: string; summary: string; status: "running" | "done" | "error" }
+  | { type: "tool"; id: string; name: string; summary: string; status: "running" | "done" | "error"; error?: string }
   | { type: "permission"; request: PermissionRequest }
   | { type: "permission-cancelled"; id: string }
   /** What she is doing while no text arrives (e.g. compacting); null clears it. */

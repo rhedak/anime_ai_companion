@@ -445,14 +445,36 @@ export function createBrowserService(deps: BrowserServiceDeps) {
 
   const failed = (text: string): McpToolResult => ({ content: [{ type: "text", text }], isError: true });
 
+  /** A value a model wrote as JSON text where the schema asks for the value itself. */
+  function parsed(value: unknown): unknown {
+    if (typeof value !== "string") return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
+  }
+
+  /**
+   * The steps of a batch. Small local models do not keep to the schema: they put a step's arguments next to
+   * `tool` instead of inside `args`, or write `actions` or `args` as JSON text. All of these mean the same.
+   */
+  function batchSteps(actions: unknown): { name: string; args: Record<string, unknown> }[] | null {
+    const list = parsed(actions);
+    if (!Array.isArray(list)) return null;
+    return list.map((step) => {
+      const { tool, args, arguments: other, ...flat } = Object(parsed(step)) as Record<string, unknown>;
+      const nested = parsed(args ?? other);
+      const inside = nested && typeof nested === "object" ? (nested as Record<string, unknown>) : {};
+      return { name: `browser_${String(tool ?? "").replace(/^browser_/, "")}`, args: { ...flat, ...inside } };
+    });
+  }
+
   async function runBatch(actions: unknown): Promise<McpToolResult> {
-    if (!Array.isArray(actions) || actions.length === 0 || actions.length > MAX_BATCH) {
+    const steps = batchSteps(actions);
+    if (!steps || steps.length === 0 || steps.length > MAX_BATCH) {
       return failed(`browser_batch needs 1 to ${MAX_BATCH} actions.`);
     }
-    const steps = actions.map((a: any) => ({
-      name: `browser_${String(a?.tool ?? "").replace(/^browser_/, "")}`,
-      args: a?.args && typeof a.args === "object" ? (a.args as Record<string, unknown>) : {},
-    }));
     const wrong = steps.find((s) => s.name === "browser_batch" || s.name === "browser_ask_user" || !BROWSER_TOOLS.some((t) => t.name === s.name));
     if (wrong) return failed(`browser_batch cannot run ${wrong.name}. Nothing was done.`);
     const startedAt = stops;
@@ -483,7 +505,7 @@ export function createBrowserService(deps: BrowserServiceDeps) {
   }
 
   function callTool(name: string, args: Record<string, unknown>): Promise<McpToolResult> {
-    const batch = name === "browser_batch" && Array.isArray(args.actions) ? args.actions.map((a: any) => String(a?.tool ?? "").replace(/^browser_/, "")).slice(0, MAX_BATCH) : null;
+    const batch = name === "browser_batch" ? batchSteps(args.actions)?.slice(0, MAX_BATCH).map((s) => s.name.replace(/^browser_/, "")) : null;
     return timing.call(batch ? `${name} (${batch.join(", ")})` : name, () => answerTool(name, args));
   }
 

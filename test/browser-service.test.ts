@@ -318,6 +318,19 @@ describe("browser-service: page updates, find and batch", () => {
     });
   });
 
+  it("reads a batch the way small models write it", async () => {
+    await withPage(async ({ svc, calls }) => {
+      const flat = [{ tool: "click", ref: "e1" }, { tool: "key", key: "Enter" }];
+      const asText = JSON.stringify([{ tool: "click", args: JSON.stringify({ ref: "e1" }) }, { tool: "key", arguments: { key: "Enter" } }]);
+      for (const actions of [flat, asText]) {
+        calls.length = 0;
+        const res = await svc.callTool("browser_batch", { actions });
+        assert.equal(res.isError, undefined, textOf(res));
+        assert.deepEqual(calls, ["click", "key", "read"]);
+      }
+    });
+  });
+
   it("lets the new tools through to their own card", () => {
     assert.equal(isBuiltInBrowserTool("mcp__anaico-browser__browser_batch"), true);
     assert.equal(isBuiltInBrowserTool("mcp__anaico-browser__browser_find"), true);

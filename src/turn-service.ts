@@ -230,7 +230,7 @@ export function createTurnService(deps: TurnDeps) {
         deps.broadcast(event);
       } else if (event.type === "tool") {
         deps.skills.noticeToolUse(event);
-        deps.transcript.tool({ type: "tool", id: event.id, name: event.name, summary: event.summary, status: event.status });
+        deps.transcript.tool({ type: "tool", id: event.id, name: event.name, summary: event.summary, status: event.status, ...(event.error ? { error: event.error } : {}) });
         deps.broadcast(event);
       } else if (event.type === "permission") {
         deps.pendingPermissions.set(event.request.id, event.request);

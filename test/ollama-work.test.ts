@@ -119,6 +119,7 @@ test("a command waits for the user: allowed once it runs, denied it does not, an
     assert.equal(denied.at(-1)?.type, "done");
     assert.match(fake.chats[1].messages.at(-1).content, /declined/);
     assert.equal(denied.filter((e) => e.type === "tool").at(-1)?.status, "error");
+    assert.equal(denied.filter((e) => e.type === "tool").at(-1)?.error, "The user declined this action.");
 
     await ask(p, "run it again", () => "allow");
     assert.equal(readFileSync(marker, "utf8").trim(), "done");

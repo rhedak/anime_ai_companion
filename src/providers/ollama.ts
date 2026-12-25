@@ -4,6 +4,9 @@ import type { McpToolDef, McpToolResult } from "../browser-mcp.ts";
 import { cut, describeCall, RESULT_SAFETY_CAP, runTool, toArgs, toolByName, toolDefinitions } from "./ollama-tools.ts";
 import type { Decision, PermissionMode, Provider, ProviderEvent, SessionConfig } from "./types.ts";
 
+/** Why a tool failed, short, for the saved chat log: without it a failed call cannot be looked into later. */
+const failure = (error?: string) => (error ? { error: error.slice(0, 300) } : {});
+
 export interface OllamaBrowserBridge {
   tools: readonly McpToolDef[];
   enabled: () => boolean;
@@ -415,24 +418,26 @@ export class OllamaProvider implements Provider {
     const id = randomUUID();
     if (name.startsWith("browser_") && this.browser?.enabled()) {
       const summary = String(args.url ?? args.path ?? args.ref ?? args.forText ?? args.reason ?? "").slice(0, 120);
-      const status = (s: "running" | "done" | "error") => this.listener?.({ type: "tool", id, name, summary, status: s });
+      const status = (s: "running" | "done" | "error", error?: string) => this.listener?.({ type: "tool", id, name, summary, status: s, ...failure(error) });
       status("running");
       if (readOnly && !READ_ONLY_BROWSER_TOOLS.has(name)) {
-        status("error");
-        return { content: "Plan mode: only read-only browser tools are allowed. Nothing was changed." };
+        const refusal = "Plan mode: only read-only browser tools are allowed. Nothing was changed.";
+        status("error", refusal);
+        return { content: refusal };
       }
       if (name === "browser_screenshot" && this.visionCapable === false) {
-        status("error");
-        return { content: `${this.model} does not support vision. Use browser_read instead of browser_screenshot.` };
+        const refusal = `${this.model} does not support vision. Use browser_read instead of browser_screenshot.`;
+        status("error", refusal);
+        return { content: refusal };
       }
       const res = await this.browser.callTool(name, args);
-      status(res.isError ? "error" : "done");
       const textParts: string[] = [];
       const imgParts: string[] = [];
       for (const item of res.content) {
         if (item.type === "text") textParts.push(item.text);
         else if (item.type === "image" && this.visionCapable !== false) imgParts.push(item.data);
       }
+      status(res.isError ? "error" : "done", res.isError ? textParts.join("\n") : undefined);
       return {
         content: cut(textParts.join("\n") || (imgParts.length ? "Screenshot attached." : "Done."), RESULT_SAFETY_CAP),
         ...(imgParts.length ? { images: imgParts } : {}),
@@ -440,15 +445,18 @@ export class OllamaProvider implements Provider {
     }
     const spec = toolByName(name);
     const shown = describeCall(name, args);
-    const status = (s: "running" | "done" | "error") => this.listener?.({ type: "tool", id, name: shown.tool, summary: shown.summary, status: s });
+    const status = (s: "running" | "done" | "error", error?: string) =>
+      this.listener?.({ type: "tool", id, name: shown.tool, summary: shown.summary, status: s, ...failure(error) });
     status("running");
     if (!spec) {
-      status("error");
-      return { content: cut((await runTool(name, args, { cwd: this.config.cwd, signal })).output, RESULT_SAFETY_CAP) };
+      const { output } = await runTool(name, args, { cwd: this.config.cwd, signal });
+      status("error", output);
+      return { content: cut(output, RESULT_SAFETY_CAP) };
     }
     if (readOnly && !spec.readOnly) {
-      status("error");
-      return { content: "Plan mode: she may only read and search. Nothing is changed. Propose the change as a plan instead." };
+      const refusal = "Plan mode: she may only read and search. Nothing is changed. Propose the change as a plan instead.";
+      status("error", refusal);
+      return { content: refusal };
     }
     // "Allow for this session" covers a file tool for the whole project (these cannot leave the project folder), but a shell command only as written.
     const key = spec.card === "Write" || spec.card === "Edit" ? `tool:${spec.card}` : `${name}:${JSON.stringify(args)}`;
@@ -457,13 +465,13 @@ export class OllamaProvider implements Provider {
     if (!preApproved && !this.allowedCalls.has(key) && this.config.permissionMode !== "everything") {
       const decision = await this.ask(id, shown);
       if (decision === "deny") {
-        status("error");
+        status("error", "The user declined this action.");
         return { content: "The user declined this action." };
       }
       if (decision === "allow-session") this.allowedCalls.add(key);
     }
     const result = await runTool(name, args, { cwd: this.config.cwd, signal });
-    status(result.ok ? "done" : "error");
+    status(result.ok ? "done" : "error", result.ok ? undefined : result.output);
     return { content: cut(result.output, RESULT_SAFETY_CAP) };
   }
 }
