@@ -28,6 +28,7 @@ if (raw.anytimeEndings.length !== m.anytimeEndings.length) problems.push("normal
 const reached = new Set<string>();
 const endings = new Map<string, string[]>();
 let paths = 0;
+const seen = new Set<string>();
 function walk(state: ReturnType<typeof createInitialStoryState>, trail: string[]) {
   reached.add(state.beatId);
   const beat = m!.beats.find((b) => b.id === state.beatId)!;
@@ -42,13 +43,17 @@ function walk(state: ReturnType<typeof createInitialStoryState>, trail: string[]
   open.forEach((br, i) => {
     const next = applyStoryUpdate(m!, state, { choice: i + 1, beat: br.nextBeat, affection: {}, flags: [], improv: false, diverge: false });
     if (next.beatId !== br.nextBeat) problems.push(`${beat.id}: choice ${i + 1} did not move to ${br.nextBeat}`);
+    // A state already walked plays the same from here on; without this a long story takes hours.
+    const key = `${next.beatId}|${JSON.stringify(next.affection)}|${[...next.flags].sort()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
     walk(next, [...trail, `${beat.id}#${i + 1}`]);
   });
 }
 const start = createInitialStoryState(m, "Someone");
 walk(start, []);
 for (const b of m.beats) if (!reached.has(b.id) && !m.anytimeEndings.some((e) => e.beat === b.id)) problems.push(`unreachable beat ${b.id}`);
-console.log(`beats ${m.beats.length}, paths ${paths}, endings reached: ${[...endings.keys()].join(", ")}`);
+console.log(`beats ${m.beats.length}, distinct endings states ${paths}, endings reached: ${[...endings.keys()].join(", ")}`);
 for (const [k, t] of endings) console.log(`  ${k}: ${t.join(" > ")}`);
 const sys = buildStorySystemPrompt(m, start);
 console.log(`system prompt ${sys.length} chars; protagonist ${start.protagonistName}; when ${start.when}`);

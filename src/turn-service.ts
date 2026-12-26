@@ -4,8 +4,9 @@ import { findActivityTags, findAvatarTags, findImageTags, findOutfitTags, normal
 import { coldCache, formatIdle, formatTokens, type ConversationState } from "./cache-guard.ts";
 import { demoMessage } from "./demo.ts";
 import { gestureNote, type FramePack } from "./frame-pack.ts";
-import { TAG_SKIPPING_BRAINS, lookRequest, refuses, wantedActivity, wantsActivityEnd } from "./intent.ts";
+import { TAG_SKIPPING_BRAINS, lookRequest, refuses, wantedActivity, wantsActivityEnd, type WorkNeed } from "./intent.ts";
 import type { ImageInput } from "./images.ts";
+import { CONTINUE_TEXT } from "./providers/ollama.ts";
 import type { createCardService } from "./card-service.ts";
 import type { createMemoryService } from "./memory-service.ts";
 import type { createPersonaService } from "./persona-service.ts";
@@ -21,6 +22,8 @@ import type { ShownRecord, Transcript } from "./transcript.ts";
 
 /** What a turn needs from the server around it. */
 export interface TurnDeps {
+  /** A reply begins; the returned function says it has ended (the built-in browser's timing). */
+  timeReply?: () => () => void;
   provider(): Provider;
   /** The brain's name in settings ("claude", "ollama", …). */
   brain(): string;
@@ -38,6 +41,12 @@ export interface TurnDeps {
   currentActivity(): string | null;
   /** Whether activities are allowed now: chat mode only, as with her notes (a file she reads in work mode must not be able to start one). */
   chatMode(): boolean;
+  /** What this message needs work mode for, when she is in chat mode and could switch; `remote` is a phone. */
+  workNeed(text: string, remote: boolean): WorkNeed | null;
+  /** The chosen work folder, to fill in the question. */
+  workFolder(): string | null;
+  /** Switches to work mode in that folder (or the chosen one), saying why when it cannot. */
+  switchToWork(folder: string, say: Say): Promise<void>;
   /** The short scene that is on, told again with each message, or null. */
   sceneNote(): string | null;
   /** She wrote `[play end]`: the scene is over. Chat only; the caller decides. */
@@ -83,6 +92,16 @@ const MAX_SHOWN_PER_REPLY = 8;
 export function createTurnService(deps: TurnDeps) {
   /** A message waiting for the user to decide how to pay for a cold cache. */
   let held: { text: string; images: ImageInput[] } | null = null;
+  /** A message that needs work mode, waiting for the user to say whether to switch. */
+  let offered: { text: string; images: ImageInput[]; need: WorkNeed } | null = null;
+  /** The step limit her last reply stopped at, while the page offers to continue. */
+  let stoppedAt: number | null = null;
+  const stepCard = () => ({ type: "step-offer", steps: stoppedAt });
+  function resolveSteps(choice: string): void {
+    if (stoppedAt === null) return;
+    stoppedAt = null;
+    deps.broadcast({ type: "step-resolved", choice });
+  }
 
   /** Applies each new complete [avatar ...] tag of a reply as it arrives. */
   function makeTagApplier(): (reply: string) => void {
@@ -207,6 +226,8 @@ export function createTurnService(deps: TurnDeps) {
     const applyMemory = deps.memory.makeApplier();
     const applyPersona = deps.persona.makeApplier();
     const applyStudio = deps.studio.makeApplier();
+    const replyEnded = deps.timeReply?.();
+    let limit: number | null = null;
 
     return (event) => {
       if (event.type === "delta") {
@@ -219,7 +240,7 @@ export function createTurnService(deps: TurnDeps) {
         deps.broadcast(event);
       } else if (event.type === "tool") {
         deps.skills.noticeToolUse(event);
-        deps.transcript.tool({ type: "tool", id: event.id, name: event.name, summary: event.summary, status: event.status });
+        deps.transcript.tool({ type: "tool", id: event.id, name: event.name, summary: event.summary, status: event.status, ...(event.error ? { error: event.error } : {}) });
         deps.broadcast(event);
       } else if (event.type === "permission") {
         deps.pendingPermissions.set(event.request.id, event.request);
@@ -229,6 +250,8 @@ export function createTurnService(deps: TurnDeps) {
         deps.broadcast(event);
       } else if (event.type === "status" || event.type === "notice") {
         deps.broadcast(event);
+      } else if (event.type === "step-limit") {
+        limit = event.steps;
       } else if (event.type === "limits") {
         deps.account.session = event.session;
         deps.account.week = event.week;
@@ -238,6 +261,7 @@ export function createTurnService(deps: TurnDeps) {
         deps.account.model = event.name;
         deps.broadcast(deps.meterInfo());
       } else {
+        replyEnded?.();
         deps.pendingPermissions.clear();
         applyNewTags(reply);
         applyMemory(reply);
@@ -262,6 +286,10 @@ export function createTurnService(deps: TurnDeps) {
           deps.persist();
           deps.broadcast(event);
           deps.broadcast(deps.meterInfo()); // the context grew
+          if (event.type === "done" && limit !== null) {
+            stoppedAt = limit;
+            deps.broadcast(stepCard());
+          }
           // She was asked to show off: the page plays the sequence once her reply is done.
           if (event.type === "done" && DEMO_TAG.test(reply)) deps.broadcast(demoMessage(deps.emotionNames(), GESTURE_NAMES, deps.activePack()));
           if (event.type === "done" && deps.chatMode() && /\[play\s+end\]/i.test(reply)) deps.sceneEndedByHer();
@@ -277,6 +305,7 @@ export function createTurnService(deps: TurnDeps) {
 
   /** Runs one turn: the message goes to the brain, and the reply is shown as it streams. */
   function run(userText: string, opts: { raw?: boolean; images?: ImageInput[]; onFinish?: (event: ProviderEvent) => void } = {}): void {
+    resolveSteps("dropped"); // whatever is sent next, the offer to continue the last reply is over
     // Slash commands go to Claude Code as they are: a note in front would stop it seeing the command.
     const toModel = opts.raw ? userText : withNotes(userText);
     const look = opts.raw ? [] : deps.takeLookPicture();
@@ -297,38 +326,89 @@ export function createTurnService(deps: TurnDeps) {
     text: held?.text ?? "",
   });
 
+  const workCard = () => ({ type: "work-offer", need: offered?.need, folder: deps.workFolder() ?? "", text: offered?.text ?? "" });
+
+  /** Sends a message, unless its cold cache has to be asked about first. */
+  function sendOrAsk(text: string, images: ImageInput[]): void {
+    const cold = deps.brain() === "claude" ? coldCache(deps.convo) : null;
+    if (cold) {
+      held = { text, images };
+      return deps.broadcast(coldCard(cold));
+    }
+    send(text, images);
+  }
+
   return {
     run,
     send,
     turnHandler,
 
-    /** A message from the user: held for a question, queued behind a reply, asked about (cold cache), or sent. */
-    submit(text: string, images: ImageInput[], say: Say): void {
+    /** A message from the user: held for a question, queued behind a reply, asked about (work mode, cold cache), or sent. `typed` is set for one the user wrote. */
+    submit(text: string, images: ImageInput[], say: Say, typed?: { remote: boolean }): void {
       const notReady = deps.notReady();
       if (notReady) return say(notReady);
-      if (held) return say("Decide what to do with your earlier message first (the question above).");
+      if (held || offered) return say("Decide what to do with your earlier message first (the question above).");
       if (deps.provider().busy) return deps.queue.enqueue(text, images, say);
-      const cold = deps.brain() === "claude" ? coldCache(deps.convo) : null;
-      if (cold) {
-        held = { text, images };
-        return deps.broadcast(coldCard(cold));
+      const need = typed ? deps.workNeed(text, typed.remote) : null;
+      if (need) {
+        offered = { text, images, need };
+        return deps.broadcast(workCard());
       }
-      send(text, images);
+      sendOrAsk(text, images);
     },
 
     /** True while a message waits for the user's decision. */
-    holding: () => held !== null,
+    holding: () => held !== null || offered !== null,
 
     /** The question again, for a page that connects while one is open. */
     heldQuestion(): unknown | null {
+      if (offered) return workCard();
+      if (stoppedAt !== null) return stepCard();
       return held ? coldCard(coldCache(deps.convo) ?? { tokens: deps.convo.contextTokens ?? 0, idleMinutes: 0 }) : null;
     },
 
     /** A new conversation does not keep a held message. */
     dropHeld(): void {
+      resolveSteps("dropped");
+      if (offered) {
+        offered = null;
+        deps.broadcast({ type: "work-resolved", choice: "dropped" });
+      }
       if (!held) return;
       held = null;
       deps.broadcast({ type: "cold-resolved", choice: "dropped" });
+    },
+
+    /** The user answered the work-mode question. Switching can fail (no folder, a bad one): the question then stays open. */
+    async answerWork(choice: string, folder: string, say: Say): Promise<void> {
+      const message = offered;
+      if (!message) return;
+      if (choice !== "switch" && choice !== "chat" && choice !== "cancel") return;
+      if (deps.provider().busy) return say("Wait for her to finish the current reply first.");
+      if (choice === "switch") {
+        await deps.switchToWork(folder, say);
+        if (offered !== message || deps.chatMode()) return;
+      }
+      offered = null;
+      deps.broadcast({ type: "work-resolved", choice });
+      if (choice === "cancel") return;
+      const notReady = deps.notReady();
+      if (notReady) return say(notReady);
+      sendOrAsk(message.text, message.images);
+    },
+
+    /** The user answered the card shown when she used up her steps. */
+    answerSteps(choice: string, say: Say): void {
+      if (stoppedAt === null || (choice !== "continue" && choice !== "stop")) return;
+      if (choice === "stop") return resolveSteps("stop");
+      if (deps.provider().busy) return say("Wait for her to finish the current reply first.");
+      if (held || offered) return say("Decide what to do with your earlier message first (the question above).");
+      // Only a local model in work mode has tools to continue with.
+      if (deps.brain() !== "ollama" || deps.chatMode()) return resolveSteps("dropped");
+      const notReady = deps.notReady();
+      if (notReady) return say(notReady);
+      resolveSteps("continue");
+      send(CONTINUE_TEXT, []);
     },
 
     /** The user answered the cold-cache question. */

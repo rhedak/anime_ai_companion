@@ -22,6 +22,8 @@ export interface DoctorLine {
 export interface Probe {
   env: Record<string, string | undefined>;
   nodeVersion: string;
+  /** `process.platform` */
+  platform: string;
   /** This repository's folder. */
   root: string;
   home: string;
@@ -70,6 +72,7 @@ export function realProbe(root: string, port: number, inApp = false): Probe {
   return {
     env: process.env,
     nodeVersion: process.versions.node,
+    platform: process.platform,
     root,
     home: homedir(),
     port,
@@ -123,6 +126,27 @@ export async function checkAll(p: Probe): Promise<DoctorLine[]> {
   // Node
   if (tooOld(p.nodeVersion)) add("fail", `Node ${p.nodeVersion} is too old`, `Install Node ${MIN_NODE} or newer: https://nodejs.org`);
   else add("ok", `Node ${p.nodeVersion} (needs ${MIN_NODE.replace(/\.0$/, "")} or newer)`);
+
+  // An Intel build on Apple Silicon runs translated (Rosetta): it works, only slowly, so nothing else would point at it
+  if (p.platform === "darwin") {
+    // A program started by a translated one is translated too, so this answers for the Node (or desktop app) running these checks.
+    if ((await p.run("sysctl", ["-n", "sysctl.proc_translated"])) === "1") {
+      add(
+        "warn",
+        `This is running as an Intel program on an Apple Silicon Mac, so it is slower than it should be`,
+        p.env.ELECTRON_RUN_AS_NODE ? "Install the Apple Silicon (arm64) version of the desktop app." : "Install the Apple Silicon (arm64) build of Node, then run `npm install` again.",
+      );
+    }
+    // The desktop shell of a checkout has its own Electron, which can be the wrong build while Node is the right one.
+    const appFolder = join(p.root, "app");
+    const electron = join(appFolder, "node_modules/electron/dist/Electron.app/Contents/MacOS/Electron");
+    if (p.exists(electron) && (await p.run("sysctl", ["-n", "hw.optional.arm64"])) === "1") {
+      const kind = await p.run("file", ["-b", electron]);
+      if (kind && kind.includes("x86_64") && !kind.includes("arm64")) {
+        add("warn", "The desktop app of this checkout has the Intel build of Electron, so its built-in browser is slow", `In ${appFolder}: delete node_modules/electron/dist, then run: npm_config_arch=arm64 node node_modules/electron/install.js`);
+      }
+    }
+  }
 
   // Dependencies
   if (p.exists(join(p.root, "node_modules", "ws"))) add("ok", "npm packages are installed");

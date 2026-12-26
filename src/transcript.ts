@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 export type TranscriptItem =
   | { type: "user"; text: string; images?: number }
   | { type: "bot"; text: string }
-  | { type: "tool"; id: string; name: string; summary: string; status: "running" | "done" | "error" }
+  | { type: "tool"; id: string; name: string; summary: string; status: "running" | "done" | "error"; error?: string }
   | { type: "look"; applied: string[] }
   | { type: "images"; images: ShownRecord[] }
   | { type: "shell"; command: string; output: string; code: number | null };

@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { MAX_TOOL_ROUNDS, OllamaProvider, ollamaSupportsTools, ollamaSupportsVision } from "../src/providers/ollama.ts";
+import { CONTINUE_TEXT, MAX_TOOL_ROUNDS, OllamaProvider, ollamaSupportsTools, ollamaSupportsVision } from "../src/providers/ollama.ts";
 import type { PermissionMode, ProviderEvent } from "../src/providers/types.ts";
 
 type Reply = { text?: string; calls?: { name: string; arguments: unknown }[]; error?: string; status?: number };
@@ -119,6 +119,7 @@ test("a command waits for the user: allowed once it runs, denied it does not, an
     assert.equal(denied.at(-1)?.type, "done");
     assert.match(fake.chats[1].messages.at(-1).content, /declined/);
     assert.equal(denied.filter((e) => e.type === "tool").at(-1)?.status, "error");
+    assert.equal(denied.filter((e) => e.type === "tool").at(-1)?.error, "The user declined this action.");
 
     await ask(p, "run it again", () => "allow");
     assert.equal(readFileSync(marker, "utf8").trim(), "done");
@@ -278,10 +279,13 @@ test("a model that keeps calling tools is stopped after the cap, and the history
     await p.checkTools();
     const events = await ask(p, "loop");
     assert.equal(events.at(-1)?.type, "done");
-    assert.ok(events.some((e) => e.type === "notice" && /stopped after 12 steps/.test(e.text)));
+    assert.equal(MAX_TOOL_ROUNDS, 36);
+    assert.ok(events.some((e) => e.type === "step-limit" && e.steps === MAX_TOOL_ROUNDS));
     assert.equal(fake.chats.length, MAX_TOOL_ROUNDS);
-    await ask(p, "again");
+    await ask(p, CONTINUE_TEXT);
     const next = fake.chats.at(-1).messages;
+    // The stopped reply is longer than the history limit: what was asked is still there to carry on with.
+    assert.ok(next.some((m: any) => m.role === "user" && m.content === "loop"));
     const calls = next.filter((m: any) => m.tool_calls?.length).length;
     const results = next.filter((m: any) => m.role === "tool").length;
     assert.equal(calls, results, "every call in the history has its result");
@@ -349,6 +353,33 @@ test("tool support: Ollama's own report wins; without one a known family counts,
     assert.equal(await ollamaSupportsTools("http://127.0.0.1:1", "x"), null);
   } finally {
     [withTools, without, silent].forEach((f) => f.close());
+  }
+});
+
+test("tool requests ask for the context the user picked, never more than the model takes", async () => {
+  const bodies: any[] = [];
+  const server = createServer(async (req, res) => {
+    let raw = "";
+    for await (const chunk of req) raw += chunk;
+    if (req.url === "/api/show") return void res.end(JSON.stringify({ capabilities: ["completion", "tools"], model_info: { "qwen3.context_length": 40000 } }));
+    bodies.push(JSON.parse(raw));
+    res.end(JSON.stringify({ message: { role: "assistant", content: "ok" }, done: true }) + "\n");
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  try {
+    let picked = 32768;
+    const host = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const provider = new OllamaProvider({ host, model: "m", persona: () => "p", contextSize: () => picked });
+    provider.configure({ model: "m", mode: "work", cwd: process.cwd(), permissionMode: "manual", allowedTools: [], claudeSetup: false, claudeSkills: false, claudeChrome: false, effort: null });
+    await provider.checkTools();
+    assert.equal(provider.contextLimitFor("m"), 40000);
+    const say = () => new Promise<void>((resolve) => provider.send("hi", (e) => void (e.type === "done" && resolve())));
+    await say();
+    picked = 131072;
+    await say();
+    assert.deepEqual(bodies.map((b) => b.options.num_ctx), [32768, 40000]);
+  } finally {
+    server.close();
   }
 });
 
