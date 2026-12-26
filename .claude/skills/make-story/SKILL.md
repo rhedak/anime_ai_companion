@@ -69,6 +69,11 @@ the disclaimer. It spends the owner's plan, so say so. Read every scene's stills
 can be wrong), and scan the frames for anything personal. It shows unreleased work as soon as `dev` is ahead: say what has to be released and
 published before it may be posted.
 
+Before the scenes with a brain, run `claude auth status`: the recorder's `claude` uses the command-line login, and an
+expired one only shows as a scene where no answer begins (the owner signs in, not the agent). The script never clicks
+**Allow**: the Work mode scene ends on the approval card, then denies it. Check that the typed line fits the text on
+screen in that route, and delete a thrown-away take's clip before cutting.
+
 ## Publish (only on the owner's word; each push and run is its own yes)
 
 1. The app side first: the engine commit the story needs is on GitHub (`dev`).
