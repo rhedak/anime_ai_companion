@@ -13,17 +13,17 @@ import { dataDir } from "./paths.ts";
  * pin is part of a release: see "Before a release" in AGENTS.md. A file whose hash differs is thrown away.
  */
 export const OPENCODE_PIN = {
-  version: "2.2.5",
+  version: "2.6.7",
   registry: "https://registry.npmjs.org",
   /** By `${platform}-${arch}`. The x64 packages are the "baseline" ones: they need no AVX2, so they start on any 64-bit PC, and she does not need the speed. */
   assets: {
-    "win32-x64": { package: "@opencode/cli-windows-x64-baseline", name: "cli-windows-x64-baseline-2.2.5.tgz", sha256: "2468c9fafad44e0454767410b5503cef361269a76e537496e5e9159e1b2385f4", bytes: 121997424, folder: "package", program: "bin/opencode.exe" },
-    "win32-arm64": { package: "@opencode/cli-windows-arm64", name: "cli-windows-arm64-2.2.5.tgz", sha256: "0aec456e313a0bd4c65dd6e3834bf6a3005280a311d8cc449933931ccbbbe389", bytes: 115455350, folder: "package", program: "bin/opencode.exe" },
+    "win32-x64": { package: "@opencode/cli-windows-x64-baseline", name: "cli-windows-x64-baseline-2.6.7.tgz", sha256: "c96c8f455e6f76f35f77d25646889222e6a874ed9e4bcf037516d8fc6d9f7478", bytes: 131326814, folder: "package", program: "bin/opencode.exe" },
+    "win32-arm64": { package: "@opencode/cli-windows-arm64", name: "cli-windows-arm64-2.6.7.tgz", sha256: "38d4146b3ac3e123cccf62ad43a3b7509c752881688bf54777e5295bf60de061", bytes: 124010972, folder: "package", program: "bin/opencode.exe" },
     // macOS and Linux (the glibc build: Alpine and other musl systems fall back to installing by hand). The system `tar` reads every tarball.
-    "darwin-arm64": { package: "@opencode/cli-darwin-arm64", name: "cli-darwin-arm64-2.2.5.tgz", sha256: "dfd827de3281b4c3ca2b0bfc8f4beb103fa660c419d148a1a515c4344f9e9c02", bytes: 105814595, folder: "package", program: "bin/opencode" },
-    "darwin-x64": { package: "@opencode/cli-darwin-x64-baseline", name: "cli-darwin-x64-baseline-2.2.5.tgz", sha256: "c223acf0ac653af93d35a39cc26343e88172ba5f6b46cdc5fea38205c706e1f8", bytes: 111044383, folder: "package", program: "bin/opencode" },
-    "linux-arm64": { package: "@opencode/cli-linux-arm64", name: "cli-linux-arm64-2.2.5.tgz", sha256: "f8c5a82075fede9b5b044ed6c8a6d13ad807a7e62caea1cd0a878adef49eb053", bytes: 117223869, folder: "package", program: "bin/opencode" },
-    "linux-x64": { package: "@opencode/cli-linux-x64-baseline", name: "cli-linux-x64-baseline-2.2.5.tgz", sha256: "873856acbaa71c5ed8df6433e312dfa0c82a86e2cddfb9d80f0a31123a917a08", bytes: 118637337, folder: "package", program: "bin/opencode" },
+    "darwin-arm64": { package: "@opencode/cli-darwin-arm64", name: "cli-darwin-arm64-2.6.7.tgz", sha256: "bf2b1383856fdc248da80b46602680db66fd9f6dc65dc72b74f397792b5daddd", bytes: 113754522, folder: "package", program: "bin/opencode" },
+    "darwin-x64": { package: "@opencode/cli-darwin-x64-baseline", name: "cli-darwin-x64-baseline-2.6.7.tgz", sha256: "7342ef9c4c8b2c8266ab71262af96cfd3cffab31d491588009a9d2a286718b25", bytes: 114002099, folder: "package", program: "bin/opencode" },
+    "linux-arm64": { package: "@opencode/cli-linux-arm64", name: "cli-linux-arm64-2.6.7.tgz", sha256: "844e642c5e194f58e0fa30d975edf222ba16549f449a51b726377f034640d5c7", bytes: 126946683, folder: "package", program: "bin/opencode" },
+    "linux-x64": { package: "@opencode/cli-linux-x64-baseline", name: "cli-linux-x64-baseline-2.6.7.tgz", sha256: "c25f16a0ccd911d9f84ebb672b6dfb6504479d0458e3238c27840624c17af2a8", bytes: 129175642, folder: "package", program: "bin/opencode" },
   },
 } as const;
 
