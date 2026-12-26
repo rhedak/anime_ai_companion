@@ -707,6 +707,11 @@ menuDescriptions["ollama-context"] = {
   65536: "Needs a good deal of memory",
   131072: "For large machines; slow if it does not fit on the GPU",
 };
+menuDescriptions["ollama-steps"] = {
+  12: "Stops early, so you can check on her often",
+  36: "The default",
+  150: "For long jobs you leave her to",
+};
 menuDescriptions.effort = {
   default: "Follow your own Claude Code settings",
   low: "Fastest and lightest on your limits",
@@ -809,6 +814,7 @@ function makeMenu(select, title) {
 const providerMenu = makeMenu($("provider"), "Brain");
 const ollamaMenu = makeMenu($("ollama-model"), "Ollama model");
 const contextMenu = makeMenu($("ollama-context"), "Context size (work mode)");
+const stepsMenu = makeMenu($("ollama-steps"), "Step limit (work mode)");
 const cursorMenu = makeMenu($("cursor-model"), "Grok Build (previously Cursor) model");
 const opencodeMenu = makeMenu($("opencode-model"), "opencode model");
 const antigravityMenu = makeMenu($("antigravity-model"), "Antigravity model");
@@ -825,6 +831,7 @@ function renderBrain() {
   ollamaMenu.hidden = !ollama;
   // The size only goes with tool requests, so the menu shows where it does something.
   contextMenu.hidden = !ollama || state.mode !== "work" || !state.canUseTools;
+  stepsMenu.hidden = contextMenu.hidden;
   cursorMenu.hidden = !cursor;
   opencodeMenu.hidden = !opencode;
   antigravityMenu.hidden = !antigravity;
@@ -845,6 +852,10 @@ function renderBrain() {
     const sizes = [...new Set([...(state.ollamaContexts ?? []), inForce])].sort((x, y) => x - y);
     $("ollama-context").replaceChildren(...sizes.map((n) => new Option(`${Math.round(n / 1024)}k context`, String(n), false, n === inForce)));
     $("ollama-context").disabled = Boolean(state.ollamaContextFixed);
+    // A number set by hand in settings.json is not in the list; it is still shown.
+    const limit = state.ollamaStepLimit ?? 36;
+    const limits = [...new Set([...(state.ollamaStepLimits ?? []), limit])].sort((x, y) => x - y);
+    $("ollama-steps").replaceChildren(...limits.map((n) => new Option(`${n} steps`, String(n), false, n === limit)));
   }
   if (cursor) {
     const models = state.cursorModels ?? [];
@@ -1256,6 +1267,44 @@ function resolveWorkOffer(choice) {
     input.dispatchEvent(new Event("input"));
   }
   workEl = null;
+}
+
+// She used up the tool steps of one reply (a local model): one button to carry on.
+let stepEl = null; // { card, actions }
+
+function addStepOffer(msg) {
+  stepEl?.card.remove();
+  const card = document.createElement("div");
+  card.className = "msg perm";
+  const title = document.createElement("div");
+  title.className = "perm-title";
+  title.textContent = `She stopped after ${msg.steps} steps in a row`;
+  const desc = document.createElement("div");
+  desc.className = "perm-desc";
+  desc.textContent = "The job may not be finished. You can change the limit in the steps menu.";
+  const actions = document.createElement("div");
+  actions.className = "perm-actions";
+  const button = (label, cls, choice) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    b.className = cls;
+    b.onclick = () => ws.send(JSON.stringify({ type: "step-reply", choice }));
+    return b;
+  };
+  actions.append(button("Continue", "allow", "continue"), button("Stop here", "deny", "stop"));
+  card.append(title, desc, actions);
+  log.append(card);
+  log.scrollTop = log.scrollHeight;
+  stepEl = { card, actions };
+}
+
+function resolveStepOffer(choice) {
+  if (!stepEl) return;
+  const done = document.createElement("div");
+  done.className = "perm-done";
+  done.textContent = { continue: "Continuing", stop: "Stopped here" }[choice] ?? "Not continued";
+  stepEl.actions.replaceWith(done);
+  stepEl = null;
 }
 
 // Installing opencode for her (src/install-opencode.ts). The card says who is contacted, how much is fetched and where it goes, and nothing happens
@@ -1710,6 +1759,12 @@ function handle(msg) {
     case "work-resolved":
       resolveWorkOffer(msg.choice);
       break;
+    case "step-offer":
+      addStepOffer(msg);
+      break;
+    case "step-resolved":
+      resolveStepOffer(msg.choice);
+      break;
     case "install-offer":
       addInstallOffer(msg);
       break;
@@ -2099,6 +2154,9 @@ $("permission-mode").addEventListener("change", () => {
 });
 $("ollama-context").addEventListener("change", () => {
   ws?.send(JSON.stringify({ type: "ollama-context", value: Number($("ollama-context").value) }));
+});
+$("ollama-steps").addEventListener("change", () => {
+  ws?.send(JSON.stringify({ type: "ollama-steps", value: Number($("ollama-steps").value) }));
 });
 $("ollama-model").addEventListener("change", () => {
   ws?.send(JSON.stringify({ type: "provider", provider: "ollama", model: $("ollama-model").value }));

@@ -57,7 +57,7 @@ import { createQueueService } from "./queue-service.ts";
 import { createSkillsService } from "./skills-service.ts";
 import type { Say } from "./server-types.ts";
 import { loadUserEffort, resolveEffort, efforts, isEffort, type Effort } from "./claude-settings.ts";
-import { checkProjectDir, cleanName, DEFAULT_NAME, loadSettings, OLLAMA_CONTEXTS, saveSettings, type ProviderName } from "./settings.ts";
+import { checkProjectDir, cleanName, DEFAULT_NAME, loadSettings, OLLAMA_CONTEXTS, OLLAMA_STEPS, saveSettings, type ProviderName } from "./settings.ts";
 import { permissionModes, type Decision, type Mode, type PermissionMode, type PermissionRequest, type Provider, type SessionConfig } from "./providers/types.ts";
 import { dataDir, workspaceDir } from "./paths.ts";
 import { handOff } from "./restart.ts";
@@ -458,6 +458,7 @@ const ollamaBrain = new OllamaProvider({
   model: settings.ollamaModel ?? "",
   persona: () => persona(sessionConfig()),
   contextSize: () => settings.ollamaContext,
+  maxSteps: () => settings.ollamaSteps,
   // Models the user vouches for when their Ollama cannot report capabilities: COMPANION_OLLAMA_TOOLS=name,name or all.
   forceTools: (process.env.COMPANION_OLLAMA_TOOLS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
   browser: { tools: BROWSER_TOOLS, enabled: () => browser.enabled, callTool: browser.callTool },
@@ -551,6 +552,8 @@ const modeInfo = () => ({
   ollamaContexts: OLLAMA_CONTEXTS.filter((n) => n <= (ollamaBrain.contextLimitFor(settings.ollamaModel) ?? Infinity)),
   ollamaContext: ollamaBrain.toolContext,
   ollamaContextFixed: fixedContext() !== null,
+  ollamaStepLimits: OLLAMA_STEPS,
+  ollamaStepLimit: settings.ollamaSteps,
   cursorModels: cursorBrain()?.availableModels ?? [],
   cursorModel: cursorBrain()?.modelId || settings.cursorModel,
   opencodeModels: opencodeBrain()?.availableModels ?? [],
@@ -820,6 +823,14 @@ async function changeOllamaContext(value: number, say: Say): Promise<void> {
   const blocked = cannotChange();
   if (blocked) return say(blocked);
   settings.ollamaContext = value;
+  await saveSettings(settingsPath, settings);
+  broadcast(modeInfo());
+}
+
+async function changeOllamaSteps(value: number, say: Say): Promise<void> {
+  const blocked = cannotChange();
+  if (blocked) return say(blocked);
+  settings.ollamaSteps = value;
   await saveSettings(settingsPath, settings);
   broadcast(modeInfo());
 }
@@ -2311,6 +2322,11 @@ wss.on("connection", (ws) => {
     } else if (msg.type === "ollama-context" && OLLAMA_CONTEXTS.includes(msg.value)) {
       await changeOllamaContext(msg.value, (text) => ws.send(JSON.stringify({ type: "notice", text })));
       ws.send(JSON.stringify(modeInfo())); // puts the old size back if the change was refused
+    } else if (msg.type === "ollama-steps" && OLLAMA_STEPS.includes(msg.value)) {
+      await changeOllamaSteps(msg.value, (text) => ws.send(JSON.stringify({ type: "notice", text })));
+      ws.send(JSON.stringify(modeInfo()));
+    } else if (msg.type === "step-reply" && typeof msg.choice === "string") {
+      turns.answerSteps(msg.choice, (text) => ws.send(JSON.stringify({ type: "notice", text })));
     } else if (msg.type === "claude-setup" && typeof msg.value === "boolean") {
       if (remote && msg.value) return ws.send(JSON.stringify({ type: "notice", text: remoteRefusal }));
       changeClaudeSetup(msg.value, (text) => ws.send(JSON.stringify({ type: "notice", text })));

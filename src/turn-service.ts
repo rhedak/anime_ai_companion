@@ -6,6 +6,7 @@ import { demoMessage } from "./demo.ts";
 import { gestureNote, type FramePack } from "./frame-pack.ts";
 import { TAG_SKIPPING_BRAINS, lookRequest, refuses, wantedActivity, wantsActivityEnd, type WorkNeed } from "./intent.ts";
 import type { ImageInput } from "./images.ts";
+import { CONTINUE_TEXT } from "./providers/ollama.ts";
 import type { createCardService } from "./card-service.ts";
 import type { createMemoryService } from "./memory-service.ts";
 import type { createPersonaService } from "./persona-service.ts";
@@ -93,6 +94,14 @@ export function createTurnService(deps: TurnDeps) {
   let held: { text: string; images: ImageInput[] } | null = null;
   /** A message that needs work mode, waiting for the user to say whether to switch. */
   let offered: { text: string; images: ImageInput[]; need: WorkNeed } | null = null;
+  /** The step limit her last reply stopped at, while the page offers to continue. */
+  let stoppedAt: number | null = null;
+  const stepCard = () => ({ type: "step-offer", steps: stoppedAt });
+  function resolveSteps(choice: string): void {
+    if (stoppedAt === null) return;
+    stoppedAt = null;
+    deps.broadcast({ type: "step-resolved", choice });
+  }
 
   /** Applies each new complete [avatar ...] tag of a reply as it arrives. */
   function makeTagApplier(): (reply: string) => void {
@@ -218,6 +227,7 @@ export function createTurnService(deps: TurnDeps) {
     const applyPersona = deps.persona.makeApplier();
     const applyStudio = deps.studio.makeApplier();
     const replyEnded = deps.timeReply?.();
+    let limit: number | null = null;
 
     return (event) => {
       if (event.type === "delta") {
@@ -240,6 +250,8 @@ export function createTurnService(deps: TurnDeps) {
         deps.broadcast(event);
       } else if (event.type === "status" || event.type === "notice") {
         deps.broadcast(event);
+      } else if (event.type === "step-limit") {
+        limit = event.steps;
       } else if (event.type === "limits") {
         deps.account.session = event.session;
         deps.account.week = event.week;
@@ -274,6 +286,10 @@ export function createTurnService(deps: TurnDeps) {
           deps.persist();
           deps.broadcast(event);
           deps.broadcast(deps.meterInfo()); // the context grew
+          if (event.type === "done" && limit !== null) {
+            stoppedAt = limit;
+            deps.broadcast(stepCard());
+          }
           // She was asked to show off: the page plays the sequence once her reply is done.
           if (event.type === "done" && DEMO_TAG.test(reply)) deps.broadcast(demoMessage(deps.emotionNames(), GESTURE_NAMES, deps.activePack()));
           if (event.type === "done" && deps.chatMode() && /\[play\s+end\]/i.test(reply)) deps.sceneEndedByHer();
@@ -289,6 +305,7 @@ export function createTurnService(deps: TurnDeps) {
 
   /** Runs one turn: the message goes to the brain, and the reply is shown as it streams. */
   function run(userText: string, opts: { raw?: boolean; images?: ImageInput[]; onFinish?: (event: ProviderEvent) => void } = {}): void {
+    resolveSteps("dropped"); // whatever is sent next, the offer to continue the last reply is over
     // Slash commands go to Claude Code as they are: a note in front would stop it seeing the command.
     const toModel = opts.raw ? userText : withNotes(userText);
     const look = opts.raw ? [] : deps.takeLookPicture();
@@ -346,11 +363,13 @@ export function createTurnService(deps: TurnDeps) {
     /** The question again, for a page that connects while one is open. */
     heldQuestion(): unknown | null {
       if (offered) return workCard();
+      if (stoppedAt !== null) return stepCard();
       return held ? coldCard(coldCache(deps.convo) ?? { tokens: deps.convo.contextTokens ?? 0, idleMinutes: 0 }) : null;
     },
 
     /** A new conversation does not keep a held message. */
     dropHeld(): void {
+      resolveSteps("dropped");
       if (offered) {
         offered = null;
         deps.broadcast({ type: "work-resolved", choice: "dropped" });
@@ -376,6 +395,20 @@ export function createTurnService(deps: TurnDeps) {
       const notReady = deps.notReady();
       if (notReady) return say(notReady);
       sendOrAsk(message.text, message.images);
+    },
+
+    /** The user answered the card shown when she used up her steps. */
+    answerSteps(choice: string, say: Say): void {
+      if (stoppedAt === null || (choice !== "continue" && choice !== "stop")) return;
+      if (choice === "stop") return resolveSteps("stop");
+      if (deps.provider().busy) return say("Wait for her to finish the current reply first.");
+      if (held || offered) return say("Decide what to do with your earlier message first (the question above).");
+      // Only a local model in work mode has tools to continue with.
+      if (deps.brain() !== "ollama" || deps.chatMode()) return resolveSteps("dropped");
+      const notReady = deps.notReady();
+      if (notReady) return say(notReady);
+      resolveSteps("continue");
+      send(CONTINUE_TEXT, []);
     },
 
     /** The user answered the cold-cache question. */

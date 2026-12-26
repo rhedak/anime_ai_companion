@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { MAX_TOOL_ROUNDS, OllamaProvider, ollamaSupportsTools, ollamaSupportsVision } from "../src/providers/ollama.ts";
+import { CONTINUE_TEXT, MAX_TOOL_ROUNDS, OllamaProvider, ollamaSupportsTools, ollamaSupportsVision } from "../src/providers/ollama.ts";
 import type { PermissionMode, ProviderEvent } from "../src/providers/types.ts";
 
 type Reply = { text?: string; calls?: { name: string; arguments: unknown }[]; error?: string; status?: number };
@@ -279,10 +279,13 @@ test("a model that keeps calling tools is stopped after the cap, and the history
     await p.checkTools();
     const events = await ask(p, "loop");
     assert.equal(events.at(-1)?.type, "done");
-    assert.ok(events.some((e) => e.type === "notice" && /stopped after 12 steps/.test(e.text)));
+    assert.equal(MAX_TOOL_ROUNDS, 36);
+    assert.ok(events.some((e) => e.type === "step-limit" && e.steps === MAX_TOOL_ROUNDS));
     assert.equal(fake.chats.length, MAX_TOOL_ROUNDS);
-    await ask(p, "again");
+    await ask(p, CONTINUE_TEXT);
     const next = fake.chats.at(-1).messages;
+    // The stopped reply is longer than the history limit: what was asked is still there to carry on with.
+    assert.ok(next.some((m: any) => m.role === "user" && m.content === "loop"));
     const calls = next.filter((m: any) => m.tool_calls?.length).length;
     const results = next.filter((m: any) => m.role === "tool").length;
     assert.equal(calls, results, "every call in the history has its result");

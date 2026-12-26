@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { ImageInput } from "../images.ts";
 import type { McpToolDef, McpToolResult } from "../browser-mcp.ts";
+import { DEFAULT_OLLAMA_STEPS } from "../settings.ts";
 import { cut, describeCall, RESULT_SAFETY_CAP, runTool, toArgs, toolByName, toolDefinitions } from "./ollama-tools.ts";
 import type { Decision, PermissionMode, Provider, ProviderEvent, SessionConfig } from "./types.ts";
 
@@ -23,6 +24,8 @@ export interface OllamaOptions {
   forceTools?: string[];
   /** The context size the user picked for tool work, read for every request. COMPANION_OLLAMA_CTX wins over it. */
   contextSize?: () => number;
+  /** The rounds of tool calls one reply may take. */
+  maxSteps?: () => number;
   /** Optional built-in Electron browser tools (available in work mode when /browser on is active). */
   browser?: OllamaBrowserBridge;
 }
@@ -39,8 +42,10 @@ const READ_ONLY_BROWSER_TOOLS = new Set(["browser_skill", "browser_read", "brows
 
 /** Keeps requests small for local models: at most this many past messages are sent. */
 const MAX_HISTORY = 40;
-/** A model that keeps calling tools is stopped after this many rounds of them in one reply. */
-export const MAX_TOOL_ROUNDS = 12;
+/** A model that keeps calling tools is stopped after this many rounds of them in one reply, unless the user set another number. */
+export const MAX_TOOL_ROUNDS = DEFAULT_OLLAMA_STEPS;
+/** What the Continue button sends. */
+export const CONTINUE_TEXT = "Continue from where you stopped.";
 /** Ollama's default context window is small and tool results fill it fast. */
 const DEFAULT_CONTEXT = 16384;
 /** COMPANION_OLLAMA_CTX, when it names a size: it then fixes the context, whatever the page says. */
@@ -126,7 +131,13 @@ function toolNote(readOnly: boolean, browserOn: boolean, hasVision: boolean): st
 function trimHistory(history: ChatMessage[]): ChatMessage[] {
   let from = Math.max(0, history.length - MAX_HISTORY);
   while (from < history.length && history[from].role !== "user") from++;
-  return history.slice(from);
+  if (from < history.length || history.length === 0) return history.slice(from);
+  // The last reply alone is longer than the limit: keep what was asked and its newest whole steps, so "continue" still knows the job.
+  const users = history.filter((m) => m.role === "user");
+  const request = users.findLast((m) => !m.content.endsWith(CONTINUE_TEXT)) ?? users.at(-1);
+  let tail = history.length - MAX_HISTORY;
+  while (tail < history.length && history[tail].role !== "assistant") tail++;
+  return [...(request ? [request] : []), ...history.slice(tail)];
 }
 
 /**
@@ -165,6 +176,7 @@ export class OllamaProvider implements Provider {
   private visionCapable: boolean | null = null;
   private contextMax: number | null = null;
   private readonly contextSize: () => number;
+  private readonly maxSteps: () => number;
 
   constructor(opts: OllamaOptions) {
     this.host = opts.host.replace(/\/+$/, "");
@@ -173,6 +185,7 @@ export class OllamaProvider implements Provider {
     this.forceTools = opts.forceTools ?? [];
     this.browser = opts.browser;
     this.contextSize = opts.contextSize ?? (() => DEFAULT_CONTEXT);
+    this.maxSteps = opts.maxSteps ?? (() => MAX_TOOL_ROUNDS);
   }
 
   get name(): string {
@@ -347,6 +360,8 @@ export class OllamaProvider implements Provider {
     /** What the round now being read has said so far (it is not in `added` until the round is over). */
     let live = "";
 
+    const maxRounds = this.maxSteps();
+
     try {
       for (let round = 0; ; round++) {
         live = "";
@@ -386,10 +401,10 @@ export class OllamaProvider implements Provider {
           keep();
           return this.finish({ type: "done" });
         }
-        if (round + 1 >= MAX_TOOL_ROUNDS) {
+        if (round + 1 >= maxRounds) {
           added.push({ role: "assistant", content: said }); // its last calls are dropped: nothing answers them
           keep();
-          this.listener?.({ type: "notice", text: `She stopped after ${MAX_TOOL_ROUNDS} steps in a row. Ask again to carry on.` });
+          this.listener?.({ type: "step-limit", steps: maxRounds });
           return this.finish({ type: "done" });
         }
         added.push({ role: "assistant", content: said, tool_calls: calls });

@@ -2725,6 +2725,50 @@ describe("a small model that answers a clear request in words and writes no tag"
   });
 });
 
+describe("a local model that uses up its tool steps", { skip }, () => {
+  test("the page offers to continue; Continue sends it on, and the limit can be changed", async () => {
+    let chats = 0;
+    const ollama = createServer((req, res) => {
+      let body = "";
+      req.on("data", (d) => (body += d));
+      req.on("end", () => {
+        res.setHeader("content-type", "application/json");
+        if (req.url === "/api/tags") return res.end(JSON.stringify({ models: [{ name: "qwen2.5:3b" }] }));
+        if (req.url === "/api/show") return res.end(JSON.stringify({ capabilities: ["completion", "tools"] }));
+        if (req.url !== "/api/chat") return res.writeHead(404).end("{}");
+        // Twelve rounds that only call a tool, then an answer.
+        const message = ++chats <= 12 ? { content: "", tool_calls: [{ function: { name: "grep", arguments: { pattern: "x" } } }] } : { content: "All done." };
+        res.end(JSON.stringify({ message, done: true }) + "\n");
+      });
+    });
+    await new Promise<void>((r) => ollama.listen(0, "127.0.0.1", () => r()));
+    const host = `http://127.0.0.1:${(ollama.address() as AddressInfo).port}`;
+    const server = await startServer({ settings: { provider: "ollama", ollamaModel: "qwen2.5:3b" }, env: { OLLAMA_HOST: host } });
+    try {
+      const c = await server.client();
+      const first = await c.next((e) => e.type === "mode" && e.provider === "ollama");
+      assert.equal(first.ollamaStepLimit, 36);
+      const from = c.mark;
+      c.send({ type: "mode", mode: "work", projectDir: server.project });
+      await c.next((e) => e.type === "mode" && e.mode === "work" && e.canUseTools === true, 8000, from);
+      c.send({ type: "ollama-steps", value: 12 });
+      await c.next((e) => e.type === "mode" && e.ollamaStepLimit === 12, 8000, from);
+      c.say("look through everything");
+      const card = await c.next("step-offer", 8000, from);
+      assert.equal(card.steps, 12);
+      const next = c.mark;
+      c.send({ type: "step-reply", choice: "continue" });
+      await c.next((e) => e.type === "step-resolved" && e.choice === "continue", 8000, next);
+      await c.next((e) => e.type === "user" && /^Continue/.test(e.text), 8000, next);
+      await c.done(next);
+      assert.equal(chats, 13);
+    } finally {
+      await server.stop();
+      ollama.close();
+    }
+  });
+});
+
 describe("asking for tools in chat mode", { skip }, () => {
   let server: RunningServer;
   before(async () => {

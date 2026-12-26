@@ -23,6 +23,8 @@ export type ProviderEvent =
   /** What she is doing while no text arrives (e.g. compacting); null clears it. */
   | { type: "status"; text: string | null }
   | { type: "notice"; text: string }
+  /** She used up the tool steps of one reply; the page offers to continue. */
+  | { type: "step-limit"; steps: number }
   | { type: "limits"; session: Limit | null; week: Limit | null }
   | { type: "model"; name: string }
   | { type: "done" }
