@@ -572,7 +572,8 @@ export function createStoryUI(hooks) {
     if (reader.pageTop === null) reader.pageTop = reader.start > 0 && readerStartEl ? topOf(readerStartEl) : 0;
     let from = Math.max(0, reader.pageTop - pad);
     const more = reader.step < reader.parts.length - 1;
-    if (!more && !reader.live && textEl.scrollHeight - from <= textEl.clientHeight + 2) {
+    const typing = !voiceOn && (isTyping || Boolean(toType));
+    if (!more && !reader.live && !typing && textEl.scrollHeight - from <= textEl.clientHeight + 2) {
       reader.done = true;
       textEl.scrollTop = textEl.scrollHeight;
       showArt();
@@ -614,10 +615,13 @@ export function createStoryUI(hooks) {
     autoRun();
   }
 
-  function finishTyping() {
+  function finishTyping(relayout = false) {
     if (!isTyping || !toType) return;
+    const { body, text } = toType;
+    toType = null;
     stopTypewriter();
-    renderVnText(toType.body, toType.text);
+    renderVnText(body, text);
+    if (relayout && !autoOn) layoutReader();
   }
 
   function nextPage() {
@@ -656,7 +660,10 @@ export function createStoryUI(hooks) {
   function advance() {
     if (isTyping) {
       const typedTo = textLines().at(-1)?.bottom ?? 0;
-      if (nextBtn.hidden || reader?.nextTop == null || typedTo <= reader.nextTop) return finishTyping();
+      if (nextBtn.hidden || reader?.nextTop == null || typedTo <= reader.nextTop) {
+        pagedAt = Date.now();
+        return finishTyping(true);
+      }
     }
     if (nextBtn.hidden) return;
     nextPage();
@@ -693,7 +700,11 @@ export function createStoryUI(hooks) {
       typedTo = pos;
       const shown = text.slice(0, pos);
       renderVnText(body, pos < text.length ? closeOpenMarks(shown) : shown);
-      if (pos >= text.length) stopTypewriter();
+      if (pos >= text.length) {
+        toType = null;
+        stopTypewriter();
+        if (!autoOn) layoutReader();
+      }
     }, 22);
   }
 
@@ -779,7 +790,16 @@ export function createStoryUI(hooks) {
       entry.className = `story-entry ${turn.role}`;
       const who = document.createElement("div");
       who.className = "story-entry-speaker";
-      who.textContent = turn.speakerName || (turn.role === "player" ? state.protagonistName : "Narrator");
+      const rawSpeaker = turn.speakerName || (turn.role === "player" ? state.protagonistName : "Narrator");
+      const contentLines = turn.role === "story" ? paragraphs(turn.text).filter((line) => !/^\[scene /i.test(line)) : [];
+      const firstLine = contentLines[0]?.trim() || "";
+      const narrationLed =
+        turn.role === "story" &&
+        rawSpeaker !== "Narrator" &&
+        firstLine.startsWith("*") &&
+        !firstLine.startsWith("**") &&
+        contentLines.some((line) => /\*\*[^*]+:\*\*/.test(line));
+      who.textContent = narrationLed ? "Narrator" : rawSpeaker;
       const body = document.createElement("div");
       body.className = "story-entry-body";
       const newest = i === turns.length - 1 && turn.role === "story" && !(state?.busy && liveDelta);
@@ -1294,7 +1314,9 @@ export function createStoryUI(hooks) {
     drawnStage = key;
     const view = held ? state.before : state;
     syncLoading();
-    hudEl.textContent = `${whenOf(view)} · ${view.timeOfDay} · ${view.locationName}`;
+    const hudText = `${whenOf(view)} · ${view.timeOfDay} · ${view.locationName}`;
+    hudEl.textContent = hudText;
+    hudEl.title = hudText;
 
     // Background (real image -> location placeholder gradient -> transparent default on bg=none)
     if (view.bgUrl) {
